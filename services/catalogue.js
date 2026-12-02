@@ -1,0 +1,469 @@
+import mongoose from 'mongoose'
+import { Branch } from '../models/Branch.js'
+import { Inventory } from '../models/Inventory.js'
+import { Product } from '../models/Product.js'
+import { UsedDevice } from '../models/UsedDevice.js'
+import { BRANDS } from '../models/Product.js'
+import { buildSearchRegex } from '../lib/search.js'
+import { resolvePagination } from '../lib/pagination.js'
+import { buildNewListingMatch, buildUsedListingMatch } from './listingFilters.js'
+
+const PUBLIC_LISTING_PROJECT = {
+  _id: 0,
+  listingKey: 1,
+  listingType: 1,
+  productId: 1,
+  brand: 1,
+  model: 1,
+  name: 1,
+  slug: 1,
+  code: 1,
+  storage: 1,
+  colour: 1,
+  pricePaise: 1,
+  availability: 1,
+  createdAt: 1,
+  image: 1,
+  condition: 1,
+  batteryHealth: 1,
+  deviceCondition: 1,
+}
+
+const productLookup = {
+  $lookup: {
+    from: Product.collection.name,
+    localField: 'product',
+    foreignField: '_id',
+    as: 'product',
+  },
+}
+
+const branchLookup = {
+  $lookup: {
+    from: Branch.collection.name,
+    localField: 'branch',
+    foreignField: '_id',
+    as: 'branch',
+  },
+}
+
+function newListingPipeline(query, searchRegex) {
+  return [
+    { $match: { isActive: true, quantity: { $gt: 0 } } },
+    productLookup,
+    { $unwind: '$product' },
+    { $match: { 'product.isActive': true } },
+    branchLookup,
+    { $unwind: '$branch' },
+    { $match: { 'branch.active': true } },
+    {
+      $addFields: {
+        resolvedPricePaise: {
+          $ifNull: ['$priceOverridePaise', '$product.basePricePaise'],
+        },
+      },
+    },
+    { $match: buildNewListingMatch(query, searchRegex) },
+    {
+      $group: {
+        _id: {
+          product: '$product._id',
+          storage: '$storage',
+          colour: '$colour',
+        },
+        listingType: { $first: 'new' },
+        product: { $first: '$product' },
+        storage: { $first: '$storage' },
+        colour: { $first: '$colour' },
+        availability: {
+          $push: {
+            branch: '$branch.name',
+            branchSlug: '$branch.slug',
+            whatsappNumber: '$branch.whatsappNumber',
+            pricePaise: '$resolvedPricePaise',
+          },
+        },
+        pricePaise: { $min: '$resolvedPricePaise' },
+        createdAt: { $max: '$createdAt' },
+      },
+    },
+    {
+      $addFields: {
+        availability: {
+          $sortArray: { input: '$availability', sortBy: { branch: 1 } },
+        },
+      },
+    },
+    {
+      $project: {
+        ...PUBLIC_LISTING_PROJECT,
+        listingKey: {
+          $concat: [
+            { $toString: '$_id.product' },
+            '|',
+            { $ifNull: ['$_id.storage', ''] },
+            '|',
+            { $ifNull: ['$_id.colour', ''] },
+          ],
+        },
+        productId: '$_id.product',
+        brand: '$product.brand',
+        model: '$product.model',
+        name: '$product.name',
+        slug: '$product.slug',
+        code: '$product.code',
+        image: { $ifNull: [{ $arrayElemAt: ['$product.images', 0] }, null] },
+        condition: { $literal: 'Brand new' },
+        batteryHealth: { $literal: null },
+        deviceCondition: { $literal: null },
+      },
+    },
+  ]
+}
+
+function usedListingPipeline(query, searchRegex) {
+  return [
+    { $match: { status: 'available' } },
+    productLookup,
+    { $unwind: '$product' },
+    { $match: { 'product.isActive': true } },
+    branchLookup,
+    { $unwind: '$branch' },
+    { $match: { 'branch.active': true } },
+    { $match: buildUsedListingMatch(query, searchRegex) },
+    {
+      $project: {
+        ...PUBLIC_LISTING_PROJECT,
+        listingKey: { $toString: '$_id' },
+        listingType: { $literal: 'used' },
+        productId: '$product._id',
+        brand: '$product.brand',
+        model: '$product.model',
+        name: '$product.name',
+        slug: '$product.slug',
+        code: '$product.code',
+        image: {
+          $ifNull: [
+            { $arrayElemAt: ['$images', 0] },
+            { $arrayElemAt: ['$product.images', 0] },
+          ],
+        },
+        condition: { $literal: 'Pre-owned' },
+        deviceCondition: '$condition',
+        availability: [
+          {
+            branch: '$branch.name',
+            branchSlug: '$branch.slug',
+            whatsappNumber: '$branch.whatsappNumber',
+            pricePaise: '$pricePaise',
+          },
+        ],
+      },
+    },
+  ]
+}
+
+function sortStage(sort) {
+  const tie = {
+    brand: 1,
+    name: 1,
+    storage: 1,
+    colour: 1,
+    listingKey: 1,
+  }
+  switch (sort) {
+    case 'price_asc':
+      return { pricePaise: 1, ...tie }
+    case 'price_desc':
+      return { pricePaise: -1, ...tie }
+    case 'name':
+      return { name: 1, brand: 1, storage: 1, colour: 1, listingKey: 1 }
+    default:
+      return { createdAt: -1, listingKey: 1 }
+  }
+}
+
+function toPublicListing(item) {
+  return {
+    id: item.listingKey,
+    listingType: item.listingType,
+    productId: String(item.productId),
+    brand: item.brand,
+    model: item.model,
+    name: item.name,
+    slug: item.slug,
+    code: item.code ?? null,
+    storage: item.storage,
+    colour: item.colour || '',
+    condition: item.condition,
+    deviceCondition: item.deviceCondition ?? null,
+    batteryHealth: item.batteryHealth ?? null,
+    pricePaise: item.pricePaise,
+    availability: (item.availability || []).map((entry) => ({
+      branch: entry.branch,
+      branchSlug: entry.branchSlug,
+      whatsappNumber: entry.whatsappNumber || '',
+      pricePaise: entry.pricePaise,
+    })),
+    image: item.image ?? null,
+    createdAt: item.createdAt,
+  }
+}
+
+export async function buildCatalogue(query) {
+  const searchRegex = buildSearchRegex(query.search)
+  const { page, pageSize, skip } = resolvePagination(query)
+  const newPipeline = newListingPipeline(query, searchRegex)
+  const usedPipeline = usedListingPipeline(query, searchRegex)
+
+  let collection
+  let pipeline
+
+  if (query.condition === 'used') {
+    collection = UsedDevice
+    pipeline = usedPipeline
+  } else {
+    collection = Inventory
+    pipeline = newPipeline
+    if (query.condition !== 'new') {
+      pipeline = [
+        ...newPipeline,
+        { $unionWith: { coll: UsedDevice.collection.name, pipeline: usedPipeline } },
+      ]
+    }
+  }
+
+  const [result] = await collection
+    .aggregate([
+      ...pipeline,
+      {
+        $facet: {
+          items: [{ $sort: sortStage(query.sort) }, { $skip: skip }, { $limit: pageSize }],
+          total: [{ $count: 'count' }],
+        },
+      },
+    ])
+    .exec()
+
+  const total = result?.total?.[0]?.count ?? 0
+
+  return {
+    items: (result?.items ?? []).map(toPublicListing),
+    page,
+    pageSize,
+    total,
+    totalPages: Math.ceil(total / pageSize),
+  }
+}
+
+function storageRank(storage) {
+  const match = /^(\d+(?:\.\d+)?)\s*(TB|GB)$/i.exec(String(storage).trim())
+  if (!match) return Number.MAX_SAFE_INTEGER
+  const value = Number(match[1])
+  return /TB/i.test(match[2]) ? value * 1024 : value
+}
+
+function uniqueBySlug(branches) {
+  const map = new Map()
+  for (const branch of branches) {
+    if (branch?.slug && !map.has(branch.slug)) map.set(branch.slug, branch)
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function getCatalogueFacets() {
+  const [newResult, usedResult, activeBranches] = await Promise.all([
+    Inventory.aggregate([
+      { $match: { isActive: true, quantity: { $gt: 0 } } },
+      productLookup,
+      { $unwind: '$product' },
+      { $match: { 'product.isActive': true } },
+      branchLookup,
+      { $unwind: '$branch' },
+      { $match: { 'branch.active': true } },
+      {
+        $addFields: {
+          resolvedPricePaise: {
+            $ifNull: ['$priceOverridePaise', '$product.basePricePaise'],
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          brands: { $addToSet: '$product.brand' },
+          storages: { $addToSet: '$storage' },
+          colours: { $addToSet: '$colour' },
+          branches: {
+            $addToSet: {
+              name: '$branch.name',
+              slug: '$branch.slug',
+              whatsappNumber: '$branch.whatsappNumber',
+            },
+          },
+          minPricePaise: { $min: '$resolvedPricePaise' },
+          maxPricePaise: { $max: '$resolvedPricePaise' },
+        },
+      },
+    ]).exec(),
+    UsedDevice.aggregate([
+      { $match: { status: 'available' } },
+      productLookup,
+      { $unwind: '$product' },
+      { $match: { 'product.isActive': true } },
+      branchLookup,
+      { $unwind: '$branch' },
+      { $match: { 'branch.active': true } },
+      {
+        $group: {
+          _id: null,
+          brands: { $addToSet: '$product.brand' },
+          storages: { $addToSet: '$storage' },
+          colours: { $addToSet: '$colour' },
+          branches: {
+            $addToSet: {
+              name: '$branch.name',
+              slug: '$branch.slug',
+              whatsappNumber: '$branch.whatsappNumber',
+            },
+          },
+          minPricePaise: { $min: '$pricePaise' },
+          maxPricePaise: { $max: '$pricePaise' },
+        },
+      },
+    ]).exec(),
+    Branch.find({ active: true }).select('name slug whatsappNumber').lean(),
+  ])
+
+  const newFacet = newResult[0]
+  const usedFacet = usedResult[0]
+
+  const brands = new Set([...(newFacet?.brands ?? []), ...(usedFacet?.brands ?? [])])
+  const storages = new Set([...(newFacet?.storages ?? []), ...(usedFacet?.storages ?? [])])
+  const colours = new Set([...(newFacet?.colours ?? []), ...(usedFacet?.colours ?? [])])
+  const branches = uniqueBySlug([
+    ...(newFacet?.branches ?? []),
+    ...(usedFacet?.branches ?? []),
+    ...activeBranches,
+  ])
+
+  const minPrices = [newFacet?.minPricePaise, usedFacet?.minPricePaise].filter(
+    (value) => value != null
+  )
+  const maxPrices = [newFacet?.maxPricePaise, usedFacet?.maxPricePaise].filter(
+    (value) => value != null
+  )
+
+  return {
+    brands: BRANDS.filter((brand) => brands.has(brand)),
+    storages: [...storages]
+      .filter((storage) => storage)
+      .sort((a, b) => storageRank(a) - storageRank(b)),
+    colours: [...colours]
+      .filter((colour) => colour)
+      .sort((a, b) => a.localeCompare(b)),
+    branches,
+    priceRange:
+      minPrices.length && maxPrices.length
+        ? { minPaise: Math.min(...minPrices), maxPaise: Math.max(...maxPrices) }
+        : null,
+  }
+}
+
+export async function getProductDetail(productId) {
+  if (!mongoose.isValidObjectId(productId)) return null
+
+  const product = await Product.findOne({ _id: productId, isActive: true })
+    .select('code brand model name slug basePricePaise images description createdAt')
+    .lean()
+
+  if (!product) return null
+
+  const [inventory, used] = await Promise.all([
+    Inventory.find({ product: product._id, isActive: true, quantity: { $gt: 0 } })
+      .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
+      .lean(),
+    UsedDevice.find({ product: product._id, status: 'available' })
+      .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
+      .select('storage colour condition batteryHealth pricePaise images createdAt')
+      .lean(),
+  ])
+
+  const newGroups = new Map()
+  for (const item of inventory) {
+    if (!item.branch) continue
+    const key = `${item.storage}|${item.colour || ''}`
+    const price =
+      item.priceOverridePaise != null ? item.priceOverridePaise : product.basePricePaise
+    const group = newGroups.get(key) ?? {
+      id: `new-${item._id}`,
+      listingType: 'new',
+      storage: item.storage,
+      colour: item.colour || '',
+      condition: 'Brand new',
+      deviceCondition: null,
+      batteryHealth: null,
+      pricePaise: price,
+      availability: [],
+      createdAt: item.createdAt,
+      image: null,
+    }
+    group.availability.push({
+      branch: item.branch.name,
+      branchSlug: item.branch.slug,
+      whatsappNumber: item.branch.whatsappNumber || '',
+      pricePaise: price,
+    })
+    if (price < group.pricePaise) group.pricePaise = price
+    newGroups.set(key, group)
+  }
+
+  const usedListings = used
+    .filter((item) => item.branch)
+    .map((item) => ({
+      id: `used-${item._id}`,
+      listingType: 'used',
+      storage: item.storage,
+      colour: item.colour || '',
+      condition: 'Pre-owned',
+      deviceCondition: item.condition,
+      batteryHealth: item.batteryHealth ?? null,
+      pricePaise: item.pricePaise,
+      availability: [
+        {
+          branch: item.branch.name,
+          branchSlug: item.branch.slug,
+          whatsappNumber: item.branch.whatsappNumber || '',
+          pricePaise: item.pricePaise,
+        },
+      ],
+      createdAt: item.createdAt,
+      image: item.images?.[0] || null,
+    }))
+
+  const listings = [...newGroups.values(), ...usedListings].map((listing) => ({
+    ...listing,
+    productId: String(product._id),
+    brand: product.brand,
+    model: product.model,
+    name: product.name,
+    slug: product.slug,
+    code: product.code || null,
+    image: listing.image || product.images?.[0] || null,
+  }))
+
+  return {
+    product: {
+      id: String(product._id),
+      code: product.code || null,
+      brand: product.brand,
+      model: product.model,
+      name: product.name,
+      slug: product.slug,
+      basePricePaise: product.basePricePaise,
+      images: product.images || [],
+      description: product.description || '',
+    },
+    listings,
+  }
+}

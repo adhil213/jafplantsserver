@@ -1,0 +1,40 @@
+import 'dotenv/config'
+import express from 'express'
+import { connectDB, disconnectDB } from './db.js'
+import { catalogueRouter } from './routes/catalogue.js'
+
+const port = Number(process.env.PORT) || 3001
+
+try {
+  const connection = await connectDB()
+  console.log(`MongoDB connected: ${connection.name}`)
+} catch {
+  console.error('Failed to connect to MongoDB. Check MONGODB_URI and network access.')
+  process.exit(1)
+}
+
+const app = express()
+app.disable('x-powered-by')
+
+app.use(catalogueRouter)
+
+app.get('/health', (req, res) => {
+  res.json({ ok: true })
+})
+
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not found' })
+})
+
+const server = app.listen(port, () => {
+  console.log(`API listening on http://localhost:${port}`)
+})
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    server.close(async () => {
+      await disconnectDB()
+      process.exit(0)
+    })
+  })
+}
