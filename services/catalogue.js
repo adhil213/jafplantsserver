@@ -1,9 +1,9 @@
 import mongoose from 'mongoose'
 import { Branch } from '../models/Branch.js'
 import { Inventory } from '../models/Inventory.js'
+import { Brand } from '../models/Brand.js'
 import { Product } from '../models/Product.js'
 import { UsedDevice } from '../models/UsedDevice.js'
-import { BRANDS } from '../models/Product.js'
 import { buildSearchRegex } from '../lib/search.js'
 import { resolvePagination } from '../lib/pagination.js'
 import { buildNewListingMatch, buildUsedListingMatch } from './listingFilters.js'
@@ -210,11 +210,19 @@ function toPublicListing(item) {
   }
 }
 
+async function resolveBrandName(slug) {
+  if (!slug) return null
+  const brand = await Brand.findOne({ slug, active: true }).select('name').lean()
+  return brand?.name || null
+}
+
 export async function buildCatalogue(query) {
-  const searchRegex = buildSearchRegex(query.search)
-  const { page, pageSize, skip } = resolvePagination(query)
-  const newPipeline = newListingPipeline(query, searchRegex)
-  const usedPipeline = usedListingPipeline(query, searchRegex)
+  const brand = query.brand || (await resolveBrandName(query.brandSlug))
+  const filters = brand === query.brand ? query : { ...query, brand }
+  const searchRegex = buildSearchRegex(filters.search)
+  const { page, pageSize, skip } = resolvePagination(filters)
+  const newPipeline = newListingPipeline(filters, searchRegex)
+  const usedPipeline = usedListingPipeline(filters, searchRegex)
 
   let collection
   let pipeline
@@ -355,7 +363,7 @@ export async function getCatalogueFacets() {
   )
 
   return {
-    brands: BRANDS.filter((brand) => brands.has(brand)),
+    brands: [...brands].filter(Boolean).sort((a, b) => a.localeCompare(b)),
     storages: [...storages]
       .filter((storage) => storage)
       .sort((a, b) => storageRank(a) - storageRank(b)),

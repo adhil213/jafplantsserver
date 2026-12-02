@@ -1,7 +1,9 @@
 import 'dotenv/config'
 import express from 'express'
 import { connectDB, disconnectDB } from './db.js'
+import { adminRouter } from './routes/admin.js'
 import { catalogueRouter } from './routes/catalogue.js'
+import { warmAdminCache } from './services/adminProducts.js'
 
 const port = Number(process.env.PORT) || 3001
 
@@ -37,7 +39,9 @@ app.use((req, res, next) => {
   next()
 })
 
+app.use(express.json())
 app.use(catalogueRouter)
+app.use('/admin', adminRouter)
 
 app.get('/health', (req, res) => {
   res.json({ ok: true })
@@ -49,6 +53,7 @@ app.use((req, res) => {
 
 const server = app.listen(port, () => {
   console.log(`API listening on http://localhost:${port}`)
+  void warmAdminCache()
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

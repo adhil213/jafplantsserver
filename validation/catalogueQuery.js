@@ -58,6 +58,7 @@ export function parseCatalogueQuery(raw = {}) {
 
   return {
     brand: data.brand ? brandNameFromSlug(data.brand) : null,
+    brandSlug: data.brand ?? null,
     condition: data.condition ?? null,
     storage: data.storage ?? null,
     colour: data.colour ?? null,
