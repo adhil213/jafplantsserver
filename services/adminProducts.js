@@ -4,6 +4,7 @@ import { Brand } from '../models/Brand.js'
 import { Inventory } from '../models/Inventory.js'
 import { Product } from '../models/Product.js'
 import { UsedDevice } from '../models/UsedDevice.js'
+import { deleteCloudinaryImage } from './cloudinary.js'
 
 const PRODUCT_FIELDS = [
   'code',
@@ -97,6 +98,28 @@ function slugify(value) {
     .replace(/^-+|-+$/g, '')
 }
 
+function toImageAsset(image) {
+  if (!image) return null
+  if (typeof image === 'string') {
+    const url = image.trim()
+    return url ? { url, publicId: '' } : null
+  }
+
+  const url = String(image.url ?? '').trim()
+  if (!url) return null
+
+  return {
+    url,
+    publicId: String(image.publicId ?? '').trim(),
+  }
+}
+
+function normalizeProductImages(images) {
+  if (!Array.isArray(images)) return []
+
+  return images.map(toImageAsset).filter(Boolean)
+}
+
 function pickProductFields(input = {}) {
   const data = {}
   for (const field of PRODUCT_FIELDS) {
@@ -110,6 +133,10 @@ function pickProductFields(input = {}) {
     } else {
       delete data.code
     }
+  }
+
+  if (data.images !== undefined) {
+    data.images = normalizeProductImages(data.images)
   }
 
   return data
@@ -225,7 +252,7 @@ function toAdminProduct(product, inventory = [], usedDevices = []) {
     name: product.name,
     slug: product.slug,
     basePricePaise: product.basePricePaise,
-    images: product.images || [],
+    images: normalizeProductImages(product.images),
     description: product.description || '',
     isActive: product.isActive,
     createdAt: product.createdAt,
@@ -592,11 +619,47 @@ export async function updateAdminProduct(id, input) {
   return toAdminProduct(product, inventory, usedDevices)
 }
 
+export async function deleteAdminProductImage(id, input = {}) {
+  if (!mongoose.isValidObjectId(id)) return null
+
+  const product = await Product.findById(id)
+  if (!product) return null
+
+  const publicId = String(input.publicId ?? '').trim()
+  const url = String(input.url ?? '').trim()
+  const index = (product.images || []).findIndex((image) => {
+    const asset = toImageAsset(image)
+    if (!asset) return false
+    if (publicId && asset.publicId === publicId) return true
+    return asset.url === url
+  })
+
+  if (index === -1) {
+    const error = new Error('Image not found on this product')
+    error.statusCode = 404
+    throw error
+  }
+
+  const [removed] = product.images.splice(index, 1)
+  if (removed?.publicId) await deleteCloudinaryImage(removed.publicId)
+
+  await product.save()
+  invalidateAdminCache()
+  return normalizeProductImages(product.images)
+}
+
 export async function deleteAdminProduct(id) {
   if (!mongoose.isValidObjectId(id)) return false
 
-  const product = await Product.findByIdAndDelete(id)
+  const product = await Product.findById(id)
   if (!product) return false
+
+  const publicIds = (product.images || [])
+    .map((image) => toImageAsset(image)?.publicId)
+    .filter(Boolean)
+
+  await Promise.allSettled(publicIds.map((publicId) => deleteCloudinaryImage(publicId)))
+  await product.deleteOne()
 
   await Promise.all([
     Inventory.deleteMany({ product: product._id }),

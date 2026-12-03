@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import multer from 'multer'
 import {
   createAdminBranch,
   createAdminBrand,
@@ -8,6 +9,7 @@ import {
   deleteAdminBranch,
   deleteAdminBrand,
   deleteAdminProduct,
+  deleteAdminProductImage,
   deleteInventoryItem,
   deleteUsedDevice,
   listAdminBranches,
@@ -19,8 +21,53 @@ import {
   updateInventoryItem,
   updateUsedDevice,
 } from '../services/adminProducts.js'
+import {
+  ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_BYTES,
+  MAX_PRODUCT_IMAGES,
+  deleteCloudinaryImage,
+  uploadProductImages,
+} from '../services/cloudinary.js'
 
 export const adminRouter = Router()
+
+const imageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_IMAGE_BYTES,
+    files: MAX_PRODUCT_IMAGES,
+  },
+  fileFilter(req, file, callback) {
+    if (ALLOWED_IMAGE_TYPES.has(file.mimetype)) {
+      return callback(null, true)
+    }
+
+    const error = new Error('Only JPG, PNG, or WebP images are allowed')
+    error.statusCode = 400
+    return callback(error)
+  },
+})
+
+function acceptProductImages(req, res, next) {
+  imageUpload.array('images', MAX_PRODUCT_IMAGES)(req, res, (error) => {
+    if (!error) return next()
+
+    if (error.code === 'LIMIT_FILE_SIZE') {
+      const sizeError = new Error('Each image must be 5 MB or smaller')
+      sizeError.statusCode = 400
+      return sendAdminError(res, sizeError, 'Failed to upload images')
+    }
+
+    if (error.code === 'LIMIT_FILE_COUNT') {
+      const countError = new Error(`You can upload up to ${MAX_PRODUCT_IMAGES} images`)
+      countError.statusCode = 400
+      return sendAdminError(res, countError, 'Failed to upload images')
+    }
+
+    if (!error.statusCode) error.statusCode = 400
+    return sendAdminError(res, error, 'Failed to upload images')
+  })
+}
 
 function sendAdminError(res, error, fallback) {
   if (error?.statusCode) {
@@ -73,6 +120,42 @@ adminRouter.delete('/products/:id', async (req, res) => {
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete product')
+  }
+})
+
+adminRouter.post('/uploads', acceptProductImages, async (req, res) => {
+  try {
+    const files = req.files || []
+    if (files.length === 0) {
+      return res.status(400).json({ error: 'Choose at least one image to upload' })
+    }
+
+    const images = await uploadProductImages(files)
+    return res.status(201).json({ images })
+  } catch (error) {
+    return sendAdminError(res, error, 'Failed to upload images')
+  }
+})
+
+adminRouter.delete('/uploads', async (req, res) => {
+  try {
+    const publicId = String(req.body?.publicId ?? '').trim()
+    if (!publicId) return res.status(400).json({ error: 'Image public ID is required' })
+
+    await deleteCloudinaryImage(publicId)
+    return res.json({ ok: true })
+  } catch (error) {
+    return sendAdminError(res, error, 'Failed to delete image')
+  }
+})
+
+adminRouter.delete('/products/:id/images', async (req, res) => {
+  try {
+    const images = await deleteAdminProductImage(req.params.id, req.body)
+    if (!images) return res.status(404).json({ error: 'Product not found' })
+    return res.json({ images })
+  } catch (error) {
+    return sendAdminError(res, error, 'Failed to delete product image')
   }
 })
 

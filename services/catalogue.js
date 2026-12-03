@@ -47,6 +47,27 @@ const branchLookup = {
   },
 }
 
+function firstImageUrlExpression(path) {
+  return {
+    $let: {
+      vars: { image: { $arrayElemAt: [path, 0] } },
+      in: {
+        $cond: [{ $eq: [{ $type: '$$image' }, 'object'] }, '$$image.url', '$$image'],
+      },
+    },
+  }
+}
+
+function imageUrl(image) {
+  if (!image) return null
+  return typeof image === 'string' ? image : image.url || null
+}
+
+function firstImageUrl(images) {
+  if (!Array.isArray(images) || images.length === 0) return null
+  return imageUrl(images[0])
+}
+
 function newListingPipeline(query, searchRegex) {
   return [
     { $match: { isActive: true, quantity: { $gt: 0 } } },
@@ -112,7 +133,7 @@ function newListingPipeline(query, searchRegex) {
         name: '$product.name',
         slug: '$product.slug',
         code: '$product.code',
-        image: { $ifNull: [{ $arrayElemAt: ['$product.images', 0] }, null] },
+        image: { $ifNull: [firstImageUrlExpression('$product.images'), null] },
         condition: { $literal: 'Brand new' },
         batteryHealth: { $literal: null },
         deviceCondition: { $literal: null },
@@ -144,8 +165,8 @@ function usedListingPipeline(query, searchRegex) {
         code: '$product.code',
         image: {
           $ifNull: [
-            { $arrayElemAt: ['$images', 0] },
-            { $arrayElemAt: ['$product.images', 0] },
+            firstImageUrlExpression('$images'),
+            firstImageUrlExpression('$product.images'),
           ],
         },
         condition: { $literal: 'Pre-owned' },
@@ -457,7 +478,7 @@ export async function getProductDetail(productId) {
     name: product.name,
     slug: product.slug,
     code: product.code || null,
-    image: listing.image || product.images?.[0] || null,
+    image: listing.image || firstImageUrl(product.images),
   }))
 
   return {
@@ -469,7 +490,7 @@ export async function getProductDetail(productId) {
       name: product.name,
       slug: product.slug,
       basePricePaise: product.basePricePaise,
-      images: product.images || [],
+      images: (product.images || []).map(imageUrl).filter(Boolean),
       description: product.description || '',
     },
     listings,

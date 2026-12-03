@@ -44,6 +44,7 @@ try {
     if (!item.code) continue
 
     const images = [item.image, ...(item.images ?? [])].filter(Boolean)
+    const productImages = images.map((url) => ({ url, publicId: '' }))
     const product = await Product.findOneAndUpdate(
       { code: item.code },
       {
@@ -54,7 +55,7 @@ try {
           name: item.name,
           slug: `${slugify(item.name)}-${String(item.code).toLowerCase()}`,
           basePricePaise: Math.round(Number(item.price) * 100),
-          images,
+          images: productImages,
           description: item.description ?? '',
           isActive: true,
         },
