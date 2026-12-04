@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import multer from 'multer'
+import { createRateLimiterFromEnv } from '../lib/rateLimit.js'
 import {
   createAdminBranch,
   createAdminBrand,
@@ -85,6 +86,38 @@ function sendAdminError(res, error, fallback) {
   return res.status(500).json({ error: fallback })
 }
 
+const adminMutationLimiter = createRateLimiterFromEnv({
+  windowEnv: 'RATE_LIMIT_ADMIN_WINDOW_MS',
+  maxEnv: 'RATE_LIMIT_ADMIN_MAX',
+  windowMs: 60_000,
+  max: 120,
+  keyPrefix: 'admin-mutation',
+})
+
+const uploadRateLimiter = createRateLimiterFromEnv({
+  windowEnv: 'RATE_LIMIT_UPLOAD_WINDOW_MS',
+  maxEnv: 'RATE_LIMIT_UPLOAD_MAX',
+  windowMs: 10 * 60_000,
+  max: 20,
+  keyPrefix: 'admin-upload',
+  message: 'Too many image uploads. Please wait a few minutes and try again.',
+})
+
+const imageDeleteRateLimiter = createRateLimiterFromEnv({
+  windowEnv: 'RATE_LIMIT_IMAGE_DELETE_WINDOW_MS',
+  maxEnv: 'RATE_LIMIT_IMAGE_DELETE_MAX',
+  windowMs: 60_000,
+  max: 30,
+  keyPrefix: 'admin-image-delete',
+})
+
+adminRouter.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next()
+  }
+  return adminMutationLimiter(req, res, next)
+})
+
 adminRouter.get('/products', async (req, res) => {
   try {
     const items = await listAdminProducts()
@@ -123,7 +156,7 @@ adminRouter.delete('/products/:id', async (req, res) => {
   }
 })
 
-adminRouter.post('/uploads', acceptProductImages, async (req, res) => {
+adminRouter.post('/uploads', uploadRateLimiter, acceptProductImages, async (req, res) => {
   try {
     const files = req.files || []
     if (files.length === 0) {
@@ -137,7 +170,7 @@ adminRouter.post('/uploads', acceptProductImages, async (req, res) => {
   }
 })
 
-adminRouter.delete('/uploads', async (req, res) => {
+adminRouter.delete('/uploads', imageDeleteRateLimiter, async (req, res) => {
   try {
     const publicId = String(req.body?.publicId ?? '').trim()
     if (!publicId) return res.status(400).json({ error: 'Image public ID is required' })
@@ -149,7 +182,7 @@ adminRouter.delete('/uploads', async (req, res) => {
   }
 })
 
-adminRouter.delete('/products/:id/images', async (req, res) => {
+adminRouter.delete('/products/:id/images', imageDeleteRateLimiter, async (req, res) => {
   try {
     const images = await deleteAdminProductImage(req.params.id, req.body)
     if (!images) return res.status(404).json({ error: 'Product not found' })

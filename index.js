@@ -1,5 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
+import { parseAllowedOrigins, resolveCorsOrigin } from './lib/cors.js'
+import { createRateLimiterFromEnv } from './lib/rateLimit.js'
 import { connectDB, disconnectDB } from './db.js'
 import { adminRouter } from './routes/admin.js'
 import { catalogueRouter } from './routes/catalogue.js'
@@ -18,19 +20,26 @@ try {
 const app = express()
 app.disable('x-powered-by')
 
-const allowedOrigins = (process.env.CORS_ORIGIN || '*')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean)
+const trustProxy = process.env.TRUST_PROXY?.trim()
+if (trustProxy) {
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy)
+} else {
+  app.set('trust proxy', false)
+}
+
+const allowedOrigins = parseAllowedOrigins(process.env.CORS_ORIGIN)
 
 app.use((req, res, next) => {
   const origin = req.headers.origin
+  const allowedOrigin = resolveCorsOrigin(origin, allowedOrigins)
+
   if (allowedOrigins.includes('*')) {
     res.setHeader('Access-Control-Allow-Origin', '*')
-  } else if (origin && allowedOrigins.includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin)
+  } else {
     res.setHeader('Vary', 'Origin')
+    if (allowedOrigin) res.setHeader('Access-Control-Allow-Origin', allowedOrigin)
   }
+
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') {
@@ -39,6 +48,16 @@ app.use((req, res, next) => {
   next()
 })
 
+const publicRateLimiter = createRateLimiterFromEnv({
+  windowEnv: 'RATE_LIMIT_GENERAL_WINDOW_MS',
+  maxEnv: 'RATE_LIMIT_GENERAL_MAX',
+  windowMs: 60_000,
+  max: 300,
+  keyPrefix: 'public',
+  skip: (req) => req.path.replace(/\/+$/, '') === '/health',
+})
+
+app.use(publicRateLimiter)
 app.use(express.json())
 app.use(catalogueRouter)
 app.use('/admin', adminRouter)
