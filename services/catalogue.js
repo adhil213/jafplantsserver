@@ -4,9 +4,20 @@ import { Inventory } from '../models/Inventory.js'
 import { Brand } from '../models/Brand.js'
 import { Product } from '../models/Product.js'
 import { UsedDevice } from '../models/UsedDevice.js'
+import { createTtlCache } from '../lib/cache.js'
 import { buildSearchRegex } from '../lib/search.js'
 import { resolvePagination } from '../lib/pagination.js'
 import { buildNewListingMatch, buildUsedListingMatch } from './listingFilters.js'
+
+const catalogueCache = createTtlCache({ ttlMs: 10_000, maxEntries: 100 })
+const facetsCache = createTtlCache({ ttlMs: 30_000, maxEntries: 4 })
+const detailCache = createTtlCache({ ttlMs: 15_000, maxEntries: 100 })
+
+export function clearCatalogueCache() {
+  catalogueCache.clear()
+  facetsCache.clear()
+  detailCache.clear()
+}
 
 const PUBLIC_LISTING_PROJECT = {
   _id: 0,
@@ -238,6 +249,11 @@ async function resolveBrandName(slug) {
 }
 
 export async function buildCatalogue(query) {
+  const cacheKey = JSON.stringify(query)
+  return catalogueCache.wrap(cacheKey, () => loadCatalogue(query))
+}
+
+async function loadCatalogue(query) {
   const brand = query.brand || (await resolveBrandName(query.brandSlug))
   const filters = brand === query.brand ? query : { ...query, brand }
   const searchRegex = buildSearchRegex(filters.search)
@@ -301,6 +317,10 @@ function uniqueBySlug(branches) {
 }
 
 export async function getCatalogueFacets() {
+  return facetsCache.wrap('all', loadCatalogueFacets)
+}
+
+async function loadCatalogueFacets() {
   const [newResult, usedResult, activeBranches] = await Promise.all([
     Inventory.aggregate([
       { $match: { isActive: true, quantity: { $gt: 0 } } },
@@ -401,7 +421,10 @@ export async function getCatalogueFacets() {
 
 export async function getProductDetail(productId) {
   if (!mongoose.isValidObjectId(productId)) return null
+  return detailCache.wrap(productId, () => loadProductDetail(productId))
+}
 
+async function loadProductDetail(productId) {
   const product = await Product.findOne({ _id: productId, isActive: true })
     .select('code brand model name slug basePricePaise images description createdAt')
     .lean()

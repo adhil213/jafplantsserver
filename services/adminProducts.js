@@ -4,6 +4,7 @@ import { Brand } from '../models/Brand.js'
 import { Inventory } from '../models/Inventory.js'
 import { Product } from '../models/Product.js'
 import { UsedDevice } from '../models/UsedDevice.js'
+import { clearCatalogueCache } from './catalogue.js'
 import { deleteCloudinaryImage } from './cloudinary.js'
 
 const PRODUCT_FIELDS = [
@@ -55,6 +56,7 @@ function invalidateAdminCache() {
     cache.promise = null
     cache.version += 1
   }
+  clearCatalogueCache()
 }
 
 function refreshCache(cache, loader, ttl) {
