@@ -20,6 +20,7 @@ const usedDeviceSchema = new mongoose.Schema(
     colour: { type: String, trim: true, default: '' },
     condition: { type: String, required: true, trim: true },
     batteryHealth: { type: Number, min: 0, max: 100, default: null },
+    cycleCount: { type: Number, min: 0, default: null },
     pricePaise: { type: Number, required: true, min: 0 },
     status: { type: String, enum: USED_STATUSES, default: 'available', index: true },
     images: { type: [String], default: [] },

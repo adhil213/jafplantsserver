@@ -37,6 +37,7 @@ const PUBLIC_LISTING_PROJECT = {
   image: 1,
   condition: 1,
   batteryHealth: 1,
+  cycleCount: 1,
   deviceCondition: 1,
 }
 
@@ -107,6 +108,9 @@ function newListingPipeline(query, searchRegex) {
         product: { $first: '$product' },
         storage: { $first: '$storage' },
         colour: { $first: '$colour' },
+        condition: { $first: '$condition' },
+        batteryHealth: { $first: '$batteryHealth' },
+        cycleCount: { $first: '$cycleCount' },
         availability: {
           $push: {
             branch: '$branch.name',
@@ -146,8 +150,9 @@ function newListingPipeline(query, searchRegex) {
         code: '$product.code',
         image: { $ifNull: [firstImageUrlExpression('$product.images'), null] },
         condition: { $literal: 'Brand new' },
-        batteryHealth: { $literal: null },
-        deviceCondition: { $literal: null },
+        batteryHealth: { $ifNull: ['$batteryHealth', 100] },
+        cycleCount: { $ifNull: ['$cycleCount', 0] },
+        deviceCondition: { $ifNull: ['$condition', 'New'] },
       },
     },
   ]
@@ -230,6 +235,7 @@ function toPublicListing(item) {
     condition: item.condition,
     deviceCondition: item.deviceCondition ?? null,
     batteryHealth: item.batteryHealth ?? null,
+    cycleCount: item.cycleCount ?? null,
     pricePaise: item.pricePaise,
     availability: (item.availability || []).map((entry) => ({
       branch: entry.branch,
@@ -437,7 +443,7 @@ async function loadProductDetail(productId) {
       .lean(),
     UsedDevice.find({ product: product._id, status: 'available' })
       .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
-      .select('storage colour condition batteryHealth pricePaise images createdAt')
+      .select('storage colour condition batteryHealth cycleCount pricePaise images createdAt')
       .lean(),
   ])
 
@@ -453,8 +459,9 @@ async function loadProductDetail(productId) {
       storage: item.storage,
       colour: item.colour || '',
       condition: 'Brand new',
-      deviceCondition: null,
-      batteryHealth: null,
+      deviceCondition: item.condition || 'New',
+      batteryHealth: item.batteryHealth ?? 100,
+      cycleCount: item.cycleCount ?? 0,
       pricePaise: price,
       availability: [],
       createdAt: item.createdAt,
@@ -480,6 +487,7 @@ async function loadProductDetail(productId) {
       condition: 'Pre-owned',
       deviceCondition: item.condition,
       batteryHealth: item.batteryHealth ?? null,
+      cycleCount: item.cycleCount ?? null,
       pricePaise: item.pricePaise,
       availability: [
         {

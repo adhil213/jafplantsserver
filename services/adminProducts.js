@@ -23,9 +23,13 @@ const INVENTORY_FIELDS = [
   'branch',
   'storage',
   'colour',
+  'condition',
+  'batteryHealth',
+  'cycleCount',
   'quantity',
   'priceOverridePaise',
   'isActive',
+  'status',
 ]
 
 const USED_DEVICE_FIELDS = [
@@ -34,6 +38,7 @@ const USED_DEVICE_FIELDS = [
   'colour',
   'condition',
   'batteryHealth',
+  'cycleCount',
   'pricePaise',
   'status',
   'images',
@@ -225,9 +230,13 @@ function toInventoryItem(item) {
     branch: toBranch(item.branch),
     storage: item.storage,
     colour: item.colour || '',
+    condition: item.condition || 'New',
+    batteryHealth: item.batteryHealth ?? 100,
+    cycleCount: item.cycleCount ?? null,
     quantity: item.quantity,
     priceOverridePaise: item.priceOverridePaise ?? null,
     isActive: item.isActive,
+    status: item.status || (item.isActive ? 'available' : 'transferring'),
   }
 }
 
@@ -239,6 +248,7 @@ function toUsedDevice(item) {
     colour: item.colour || '',
     condition: item.condition,
     batteryHealth: item.batteryHealth ?? null,
+    cycleCount: item.cycleCount ?? null,
     pricePaise: item.pricePaise,
     status: item.status,
     images: item.images || [],
