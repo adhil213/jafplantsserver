@@ -4,6 +4,7 @@ import { parseAllowedOrigins, resolveCorsOrigin } from './lib/cors.js'
 import { createRateLimiterFromEnv } from './lib/rateLimit.js'
 import { connectDB, disconnectDB } from './db.js'
 import { adminRouter } from './routes/admin.js'
+import { adminAuthRouter } from './routes/adminAuth.js'
 import { catalogueRouter } from './routes/catalogue.js'
 import { warmAdminCache } from './services/adminProducts.js'
 
@@ -37,11 +38,14 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
   } else {
     res.setHeader('Vary', 'Origin')
-    if (allowedOrigin) res.setHeader('Access-Control-Allow-Origin', allowedOrigin)
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin)
+      res.setHeader('Access-Control-Allow-Credentials', 'true')
+    }
   }
 
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token')
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204)
   }
@@ -60,6 +64,7 @@ const publicRateLimiter = createRateLimiterFromEnv({
 app.use(publicRateLimiter)
 app.use(express.json())
 app.use(catalogueRouter)
+app.use('/admin', adminAuthRouter)
 app.use('/admin', adminRouter)
 
 app.get('/health', (req, res) => {

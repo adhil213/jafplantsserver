@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import multer from 'multer'
 import { createRateLimiterFromEnv } from '../lib/rateLimit.js'
+import { requireAdmin, requireCsrf, requireSuperAdmin } from '../middleware/adminAuth.js'
 import {
   createAdminBranch,
   createAdminBrand,
@@ -111,6 +112,9 @@ const imageDeleteRateLimiter = createRateLimiterFromEnv({
   keyPrefix: 'admin-image-delete',
 })
 
+adminRouter.use(requireAdmin)
+adminRouter.use(requireCsrf)
+
 adminRouter.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next()
@@ -201,7 +205,7 @@ adminRouter.get('/branches', async (req, res) => {
   }
 })
 
-adminRouter.post('/branches', async (req, res) => {
+adminRouter.post('/branches', requireSuperAdmin, async (req, res) => {
   try {
     const branch = await createAdminBranch(req.body)
     res.status(201).json({ branch })
@@ -210,7 +214,7 @@ adminRouter.post('/branches', async (req, res) => {
   }
 })
 
-adminRouter.put('/branches/:id', async (req, res) => {
+adminRouter.put('/branches/:id', requireSuperAdmin, async (req, res) => {
   try {
     const branch = await updateAdminBranch(req.params.id, req.body)
     if (!branch) return res.status(404).json({ error: 'Branch not found' })
@@ -220,7 +224,7 @@ adminRouter.put('/branches/:id', async (req, res) => {
   }
 })
 
-adminRouter.delete('/branches/:id', async (req, res) => {
+adminRouter.delete('/branches/:id', requireSuperAdmin, async (req, res) => {
   try {
     const deleted = await deleteAdminBranch(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Branch not found' })
@@ -239,7 +243,7 @@ adminRouter.get('/brands', async (req, res) => {
   }
 })
 
-adminRouter.post('/brands', async (req, res) => {
+adminRouter.post('/brands', requireSuperAdmin, async (req, res) => {
   try {
     const brand = await createAdminBrand(req.body)
     res.status(201).json({ brand })
@@ -248,7 +252,7 @@ adminRouter.post('/brands', async (req, res) => {
   }
 })
 
-adminRouter.put('/brands/:id', async (req, res) => {
+adminRouter.put('/brands/:id', requireSuperAdmin, async (req, res) => {
   try {
     const brand = await updateAdminBrand(req.params.id, req.body)
     if (!brand) return res.status(404).json({ error: 'Brand not found' })
@@ -258,7 +262,7 @@ adminRouter.put('/brands/:id', async (req, res) => {
   }
 })
 
-adminRouter.delete('/brands/:id', async (req, res) => {
+adminRouter.delete('/brands/:id', requireSuperAdmin, async (req, res) => {
   try {
     const deleted = await deleteAdminBrand(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Brand not found' })

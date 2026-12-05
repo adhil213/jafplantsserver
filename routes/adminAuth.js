@@ -1,0 +1,189 @@
+import { Router } from 'express'
+import { createRateLimiterFromEnv } from '../lib/rateLimit.js'
+import { requireAdmin, requireCsrf, requireSuperAdmin } from '../middleware/adminAuth.js'
+import {
+  authenticateAdmin,
+  changeOwnPassword,
+  clearSessionCookie,
+  createAdminSession,
+  createStaffAccount,
+  deleteAdminSession,
+  deleteStaffAccount,
+  getAdminSessionTtlMs,
+  listStaffAccounts,
+  resetStaffPassword,
+  serializeSessionCookie,
+  setStaffActive,
+  shouldUseSecureCookies,
+  toSafeAdminUser,
+} from '../services/adminAuth.js'
+
+export const adminAuthRouter = Router()
+
+const loginRateLimiter = createRateLimiterFromEnv({
+  windowEnv: 'RATE_LIMIT_LOGIN_WINDOW_MS',
+  maxEnv: 'RATE_LIMIT_LOGIN_MAX',
+  windowMs: 15 * 60_000,
+  max: 10,
+  keyPrefix: 'admin-login',
+  message: 'Too many sign-in attempts. Please wait and try again.',
+})
+
+function sendAuthError(res, error, fallback) {
+  if (error?.statusCode) {
+    return res.status(error.statusCode).json({ error: error.message })
+  }
+  if (error?.code === 11000) {
+    return res.status(409).json({ error: 'That username is already in use' })
+  }
+  if (error?.name === 'CastError') {
+    return res.status(404).json({ error: 'Staff account not found' })
+  }
+  if (error?.name === 'ValidationError') {
+    return res.status(400).json({ error: error.message })
+  }
+  return res.status(500).json({ error: fallback })
+}
+
+adminAuthRouter.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store')
+  next()
+})
+
+adminAuthRouter.post('/auth/login', loginRateLimiter, async (req, res) => {
+  try {
+    const user = await authenticateAdmin({
+      username: req.body?.username,
+      password: req.body?.password,
+    })
+
+    if (!user) {
+      return res.status(401).json({ error: 'Invalid username or password' })
+    }
+
+    const { token, csrfToken, expiresAt } = await createAdminSession(user._id)
+    const maxAgeSeconds = Math.floor(getAdminSessionTtlMs() / 1000)
+
+    res.setHeader(
+      'Set-Cookie',
+      serializeSessionCookie(token, {
+        maxAgeSeconds,
+        secure: shouldUseSecureCookies(req),
+      })
+    )
+
+    return res.json({
+      user: toSafeAdminUser(user),
+      csrfToken,
+      expiresAt,
+    })
+  } catch (error) {
+    return sendAuthError(res, error, 'Could not sign in right now')
+  }
+})
+
+adminAuthRouter.get('/auth/session', requireAdmin, (req, res) => {
+  res.json({
+    user: toSafeAdminUser(req.adminUser),
+    csrfToken: req.adminSession.csrfToken,
+    expiresAt: req.adminSession.expiresAt,
+  })
+})
+
+adminAuthRouter.post('/auth/change-password', requireAdmin, requireCsrf, async (req, res) => {
+  try {
+    const user = await changeOwnPassword(req.adminUser._id, {
+      currentPassword: req.body?.currentPassword,
+      newPassword: req.body?.newPassword,
+      keepSessionId: req.adminSession._id,
+    })
+
+    if (!user) return res.status(404).json({ error: 'Admin account not found' })
+    return res.json({ ok: true, user })
+  } catch (error) {
+    return sendAuthError(res, error, 'Could not change the password')
+  }
+})
+
+adminAuthRouter.post('/auth/logout', requireAdmin, requireCsrf, async (req, res) => {
+  try {
+    await deleteAdminSession(req.adminSession._id)
+    res.setHeader('Set-Cookie', clearSessionCookie())
+    return res.json({ ok: true })
+  } catch (error) {
+    return sendAuthError(res, error, 'Could not sign out right now')
+  }
+})
+
+adminAuthRouter.get('/staff', requireAdmin, requireSuperAdmin, async (req, res) => {
+  try {
+    const items = await listStaffAccounts()
+    res.json({ items })
+  } catch (error) {
+    sendAuthError(res, error, 'Failed to load staff accounts')
+  }
+})
+
+adminAuthRouter.post('/staff', requireAdmin, requireSuperAdmin, requireCsrf, async (req, res) => {
+  try {
+    const result = await createStaffAccount({
+      username: req.body?.username,
+      password: req.body?.password,
+    })
+    res.status(201).json(result)
+  } catch (error) {
+    sendAuthError(res, error, 'Failed to create staff account')
+  }
+})
+
+adminAuthRouter.patch(
+  '/staff/:id',
+  requireAdmin,
+  requireSuperAdmin,
+  requireCsrf,
+  async (req, res) => {
+    try {
+      if (typeof req.body?.isActive !== 'boolean') {
+        return res.status(400).json({ error: 'isActive must be true or false' })
+      }
+
+      const staff = await setStaffActive(req.params.id, req.body.isActive)
+      if (!staff) return res.status(404).json({ error: 'Staff account not found' })
+      return res.json({ staff })
+    } catch (error) {
+      return sendAuthError(res, error, 'Failed to update staff account')
+    }
+  }
+)
+
+adminAuthRouter.post(
+  '/staff/:id/reset-password',
+  requireAdmin,
+  requireSuperAdmin,
+  requireCsrf,
+  async (req, res) => {
+    try {
+      const result = await resetStaffPassword(req.params.id, req.body?.password)
+      if (!result) return res.status(404).json({ error: 'Staff account not found' })
+      return res.json(result)
+    } catch (error) {
+      return sendAuthError(res, error, 'Failed to reset staff password')
+    }
+  }
+)
+
+adminAuthRouter.delete(
+  '/staff/:id',
+  requireAdmin,
+  requireSuperAdmin,
+  requireCsrf,
+  async (req, res) => {
+    try {
+      const staff = await deleteStaffAccount(req.params.id)
+      if (!staff) return res.status(404).json({ error: 'Staff account not found' })
+      return res.json({ ok: true })
+    } catch (error) {
+      return sendAuthError(res, error, 'Failed to delete staff account')
+    }
+  }
+)
