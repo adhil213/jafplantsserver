@@ -5,6 +5,7 @@ import {
   getCatalogueFacets,
   getProductDetail,
 } from '../services/catalogue.js'
+import { getFeaturedProducts } from '../services/homeFeatured.js'
 
 export const catalogueRouter = Router()
 
@@ -18,6 +19,15 @@ catalogueRouter.get('/products', async (req, res) => {
     res.json({ ...result, facets, applied: query })
   } catch {
     res.status(500).json({ error: 'Failed to load catalogue' })
+  }
+})
+
+catalogueRouter.get('/featured-products', async (req, res) => {
+  try {
+    const items = await getFeaturedProducts()
+    res.json({ items })
+  } catch {
+    res.status(500).json({ error: 'Failed to load featured products' })
   }
 })
 

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { Branch } from '../models/Branch.js'
 import { Brand } from '../models/Brand.js'
+import { HomeFeatured } from '../models/HomeFeatured.js'
 import { Inventory } from '../models/Inventory.js'
 import { Product } from '../models/Product.js'
 import { UsedDevice } from '../models/UsedDevice.js'
@@ -676,6 +677,7 @@ export async function deleteAdminProduct(id) {
   await Promise.all([
     Inventory.deleteMany({ product: product._id }),
     UsedDevice.deleteMany({ product: product._id }),
+    HomeFeatured.updateOne({ key: 'home' }, { $pull: { products: product._id } }),
   ])
 
   invalidateAdminCache()

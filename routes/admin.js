@@ -30,6 +30,10 @@ import {
   deleteCloudinaryImage,
   uploadProductImages,
 } from '../services/cloudinary.js'
+import {
+  getFeaturedProductIds,
+  saveFeaturedProductIds,
+} from '../services/homeFeatured.js'
 
 export const adminRouter = Router()
 
@@ -120,6 +124,24 @@ adminRouter.use((req, res, next) => {
     return next()
   }
   return adminMutationLimiter(req, res, next)
+})
+
+adminRouter.get('/home-featured', async (req, res) => {
+  try {
+    const productIds = await getFeaturedProductIds()
+    res.json({ productIds })
+  } catch (error) {
+    sendAdminError(res, error, 'Failed to load home picks')
+  }
+})
+
+adminRouter.put('/home-featured', async (req, res) => {
+  try {
+    const productIds = await saveFeaturedProductIds(req.body?.productIds)
+    res.json({ productIds })
+  } catch (error) {
+    sendAdminError(res, error, 'Failed to save home picks')
+  }
 })
 
 adminRouter.get('/products', async (req, res) => {
