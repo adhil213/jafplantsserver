@@ -10,6 +10,8 @@ export const PASSWORD_MAX_BYTES = 72
 export const BCRYPT_ROUNDS = 12
 export const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/
 
+const DUMMY_PASSWORD_HASH = '$2b$12$XOS8K1iKwd5CBuQ6yYUAj.QD3aKZ/jy1vnuuZCKl4pWQI2izcseAC'
+
 const TEMP_PASSWORD_GROUPS = [
   'ABCDEFGHJKLMNPQRSTUVWXYZ',
   'abcdefghijkmnopqrstuvwxyz',
@@ -171,7 +173,10 @@ export async function authenticateAdmin({ username, password } = {}) {
   }
 
   const user = await AdminUser.findOne({ username: normalizedUsername }).select('+passwordHash')
-  if (!user) return null
+  if (!user) {
+    await verifyPassword(password, DUMMY_PASSWORD_HASH)
+    return null
+  }
 
   const passwordMatches = await verifyPassword(password, user.passwordHash)
   if (!passwordMatches || !user.isActive) return null

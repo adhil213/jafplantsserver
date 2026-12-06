@@ -185,6 +185,20 @@ async function assertUniqueProductCode(code, excludeId) {
   }
 }
 
+async function assertBranchExists(branchId) {
+  if (!branchId) {
+    const error = new Error('Branch is required')
+    error.statusCode = 400
+    throw error
+  }
+
+  if (!mongoose.isValidObjectId(branchId) || !(await Branch.exists({ _id: branchId }))) {
+    const error = new Error('Branch not found')
+    error.statusCode = 404
+    throw error
+  }
+}
+
 function uniqueError(message) {
   const error = new Error(message)
   error.statusCode = 409
@@ -524,6 +538,7 @@ export async function createInventoryItem(productId, input) {
   if (!productExists) return null
 
   const data = pickInventoryFields(input)
+  await assertBranchExists(data.branch)
   const inventoryItem = await Inventory.create({ ...data, product: productId })
   await inventoryItem.populate({ path: 'branch', select: 'name slug' })
 
@@ -533,6 +548,8 @@ export async function createInventoryItem(productId, input) {
 
 export async function updateInventoryItem(id, input) {
   if (!mongoose.isValidObjectId(id)) return null
+
+  if (input?.branch !== undefined) await assertBranchExists(input.branch)
 
   const inventoryItem = await Inventory.findByIdAndUpdate(id, pickInventoryFields(input), {
     returnDocument: 'after',
@@ -562,6 +579,7 @@ export async function createUsedDevice(productId, input) {
   if (!productExists) return null
 
   const data = pickUsedDeviceFields(input)
+  await assertBranchExists(data.branch)
   const usedDevice = await UsedDevice.create({ ...data, product: productId })
   await usedDevice.populate({ path: 'branch', select: 'name slug' })
 
@@ -571,6 +589,8 @@ export async function createUsedDevice(productId, input) {
 
 export async function updateUsedDevice(id, input) {
   if (!mongoose.isValidObjectId(id)) return null
+
+  if (input?.branch !== undefined) await assertBranchExists(input.branch)
 
   const usedDevice = await UsedDevice.findByIdAndUpdate(id, pickUsedDeviceFields(input), {
     returnDocument: 'after',
@@ -654,9 +674,12 @@ export async function deleteAdminProductImage(id, input = {}) {
   }
 
   const [removed] = product.images.splice(index, 1)
-  if (removed?.publicId) await deleteCloudinaryImage(removed.publicId)
-
   await product.save()
+
+  if (removed?.publicId) {
+    await deleteCloudinaryImage(removed.publicId).catch(() => {})
+  }
+
   invalidateAdminCache()
   return normalizeProductImages(product.images)
 }
@@ -671,7 +694,6 @@ export async function deleteAdminProduct(id) {
     .map((image) => toImageAsset(image)?.publicId)
     .filter(Boolean)
 
-  await Promise.allSettled(publicIds.map((publicId) => deleteCloudinaryImage(publicId)))
   await product.deleteOne()
 
   await Promise.all([
@@ -679,6 +701,8 @@ export async function deleteAdminProduct(id) {
     UsedDevice.deleteMany({ product: product._id }),
     HomeFeatured.updateOne({ key: 'home' }, { $pull: { products: product._id } }),
   ])
+
+  await Promise.allSettled(publicIds.map((publicId) => deleteCloudinaryImage(publicId)))
 
   invalidateAdminCache()
   return true

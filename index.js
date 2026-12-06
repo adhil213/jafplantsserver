@@ -30,6 +30,22 @@ if (trustProxy) {
 
 const allowedOrigins = parseAllowedOrigins(process.env.CORS_ORIGIN)
 
+if (process.env.NODE_ENV === 'production' && allowedOrigins.includes('*')) {
+  console.error('CORS_ORIGIN must list explicit origins in production.')
+  process.exit(1)
+}
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+  next()
+})
+
 app.use((req, res, next) => {
   const origin = req.headers.origin
   const allowedOrigin = resolveCorsOrigin(origin, allowedOrigins)

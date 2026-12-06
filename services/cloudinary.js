@@ -60,8 +60,20 @@ function uploadBuffer(file, folder) {
 
 export async function uploadProductImages(files = []) {
   const config = configureCloudinary()
+  const results = await Promise.allSettled(
+    files.map((file) => uploadBuffer(file, config.folder))
+  )
+  const images = results
+    .filter((result) => result.status === 'fulfilled')
+    .map((result) => result.value)
+  const failed = results.find((result) => result.status === 'rejected')
 
-  return Promise.all(files.map((file) => uploadBuffer(file, config.folder)))
+  if (failed) {
+    await Promise.allSettled(images.map((image) => deleteCloudinaryImage(image.publicId)))
+    throw failed.reason
+  }
+
+  return images
 }
 
 export async function deleteCloudinaryImage(publicId) {

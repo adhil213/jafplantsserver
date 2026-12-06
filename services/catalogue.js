@@ -315,6 +315,11 @@ export async function buildCatalogue(query) {
 
 async function loadCatalogue(query) {
   const brand = query.brand || (await resolveBrandName(query.brandSlug))
+  if (query.brandSlug && !brand) {
+    const { page, pageSize } = resolvePagination(query)
+    return { items: [], page, pageSize, total: 0, totalPages: 0 }
+  }
+
   const filters = brand === query.brand ? query : { ...query, brand }
   const searchRegex = buildSearchRegex(filters.search)
   const { page, pageSize, skip } = resolvePagination(filters)

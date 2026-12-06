@@ -6,6 +6,12 @@ import { Product } from '../models/Product.js'
 import { Inventory } from '../models/Inventory.js'
 import { UsedDevice } from '../models/UsedDevice.js'
 import { buildCatalogue } from '../services/catalogue.js'
+import {
+  createInventoryItem,
+  createUsedDevice,
+  updateInventoryItem,
+  updateUsedDevice,
+} from '../services/adminProducts.js'
 
 const uri = process.env.TEST_MONGODB_URI
 const enabled = Boolean(uri)
@@ -170,6 +176,48 @@ test('catalogue integration: availability, pricing, filters, pagination', { skip
       search: suffix,
     })
     assert.equal(filtered.total, 1)
+
+    const unknownBrand = await buildCatalogue({
+      brand: null,
+      brandSlug: `missing-brand-${suffix}`,
+      sort: 'newest',
+      page: 1,
+      pageSize: 12,
+      search: suffix,
+    })
+    assert.equal(unknownBrand.total, 0)
+    assert.deepEqual(unknownBrand.items, [])
+
+    await assert.rejects(
+      () =>
+        createInventoryItem(product._id, {
+          branch: new mongoose.Types.ObjectId(),
+          storage: '128GB',
+          quantity: 1,
+        }),
+      /Branch not found/
+    )
+    await assert.rejects(
+      () =>
+        createUsedDevice(product._id, {
+          branch: new mongoose.Types.ObjectId(),
+          storage: '128GB',
+          condition: 'Good',
+          pricePaise: 50000,
+        }),
+      /Branch not found/
+    )
+
+    const inventoryToUpdate = await Inventory.findOne({ product: product._id })
+    const usedToUpdate = await UsedDevice.findOne({ product: product._id })
+    await assert.rejects(
+      () => updateInventoryItem(inventoryToUpdate._id, { branch: new mongoose.Types.ObjectId() }),
+      /Branch not found/
+    )
+    await assert.rejects(
+      () => updateUsedDevice(usedToUpdate._id, { branch: new mongoose.Types.ObjectId() }),
+      /Branch not found/
+    )
 
     const pageOne = await buildCatalogue({ sort: 'price_asc', page: 1, pageSize: 1, search: suffix })
     const pageTwo = await buildCatalogue({ sort: 'price_asc', page: 2, pageSize: 1, search: suffix })
