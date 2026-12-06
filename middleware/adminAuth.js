@@ -1,9 +1,11 @@
 import { timingSafeEqual } from 'node:crypto'
 import {
   clearSessionCookie,
+  getAdminCookieSameSite,
   isMutationMethod,
   readSessionToken,
   resolveAdminSession,
+  shouldUseSecureCookies,
 } from '../services/adminAuth.js'
 
 function tokensMatch(expected, provided) {
@@ -27,7 +29,13 @@ export async function requireAdmin(req, res, next) {
   try {
     const session = await resolveAdminSession(token)
     if (!session) {
-      res.setHeader('Set-Cookie', clearSessionCookie())
+      res.setHeader(
+        'Set-Cookie',
+        clearSessionCookie({
+          secure: shouldUseSecureCookies(req),
+          sameSite: getAdminCookieSameSite(),
+        })
+      )
       return res.status(401).json({ error: 'Your session has expired. Please sign in again.' })
     }
 

@@ -58,6 +58,35 @@ test('catalogue integration: availability, pricing, filters, pagination', { skip
     quantity: 5,
     isActive: true,
   })
+  await Inventory.create({
+    product: product._id,
+    branch: calicut._id,
+    storage: '512GB',
+    colour: 'Red',
+    quantity: 1,
+    priceOverridePaise: 50000,
+    status: 'sold',
+    isActive: false,
+  })
+  await Inventory.create({
+    product: product._id,
+    branch: calicut._id,
+    storage: '512GB',
+    colour: 'Green',
+    quantity: 1,
+    priceOverridePaise: 70000,
+    status: 'reserved',
+    isActive: false,
+  })
+  await Inventory.create({
+    product: product._id,
+    branch: calicut._id,
+    storage: '512GB',
+    colour: 'Purple',
+    quantity: 1,
+    status: 'transferring',
+    isActive: false,
+  })
 
   for (const status of ['available', 'sold', 'reserved', 'transferring']) {
     await UsedDevice.create({
@@ -83,15 +112,40 @@ test('catalogue integration: availability, pricing, filters, pagination', { skip
       search: suffix,
     })
 
-    assert.equal(all.total, 2)
-    const newItem = all.items.find((item) => item.listingType === 'new')
+    assert.equal(all.total, 6)
+    const newItem = all.items.find(
+      (item) => item.listingType === 'new' && item.status === 'available'
+    )
     assert.equal(newItem.pricePaise, 95000)
     assert.equal(newItem.availability.length, 1)
     assert.equal(newItem.availability[0].branch, `Calicut ${suffix}`)
+    assert.equal(newItem.availability[0].status, 'available')
     assert.equal('imei' in newItem, false)
     assert.equal('serialNumber' in newItem, false)
 
-    const usedItem = all.items.find((item) => item.listingType === 'used')
+    const soldNew = all.items.find(
+      (item) => item.listingType === 'new' && item.storage === '512GB' && item.colour === 'Red'
+    )
+    assert.equal(soldNew.status, 'sold')
+    assert.equal(soldNew.availability[0].status, 'sold')
+
+    const reservedNew = all.items.find(
+      (item) => item.listingType === 'new' && item.storage === '512GB' && item.colour === 'Green'
+    )
+    assert.equal(reservedNew.status, 'reserved')
+    assert.equal(reservedNew.availability[0].status, 'reserved')
+
+    const usedItems = all.items.filter((item) => item.listingType === 'used')
+    assert.equal(usedItems.length, 3)
+    assert.deepEqual(
+      usedItems.map((item) => item.status).sort(),
+      ['available', 'reserved', 'sold']
+    )
+    assert.equal(
+      usedItems.every((item) => item.availability[0].status === item.status),
+      true
+    )
+    const usedItem = usedItems[0]
     assert.equal(usedItem.batteryHealth, 85)
     assert.equal('imei' in usedItem, false)
     assert.equal('fingerprint' in usedItem, false)
@@ -103,7 +157,7 @@ test('catalogue integration: availability, pricing, filters, pagination', { skip
       pageSize: 12,
       search: suffix,
     })
-    assert.equal(usedOnly.total, 1)
+    assert.equal(usedOnly.total, 3)
 
     const filtered = await buildCatalogue({
       condition: 'new',

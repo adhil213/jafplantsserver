@@ -315,6 +315,16 @@ export function readSessionToken(req) {
   return parseCookieHeader(req?.headers?.cookie)[ADMIN_SESSION_COOKIE] || ''
 }
 
+function normalizeSameSite(value) {
+  const sameSite = String(value ?? '').trim().toLowerCase()
+  if (sameSite === 'none' || sameSite === 'lax') return sameSite
+  return 'strict'
+}
+
+export function getAdminCookieSameSite() {
+  return normalizeSameSite(process.env.ADMIN_COOKIE_SAME_SITE)
+}
+
 export function shouldUseSecureCookies(req) {
   const configured = String(process.env.ADMIN_COOKIE_SECURE ?? '').trim().toLowerCase()
   if (configured === 'true') return true
@@ -322,19 +332,35 @@ export function shouldUseSecureCookies(req) {
   return process.env.NODE_ENV === 'production' || Boolean(req?.secure)
 }
 
-export function serializeSessionCookie(token, { maxAgeSeconds, secure = false } = {}) {
+export function serializeSessionCookie(
+  token,
+  { maxAgeSeconds, secure = false, sameSite = 'strict' } = {}
+) {
   const maxAge = Math.max(0, Math.floor(Number(maxAgeSeconds) || 0))
+  const cookieSameSite = normalizeSameSite(sameSite)
+  const sameSiteLabel = cookieSameSite.charAt(0).toUpperCase() + cookieSameSite.slice(1)
   const parts = [
     `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
+    `SameSite=${sameSiteLabel}`,
     `Max-Age=${maxAge}`,
   ]
-  if (secure) parts.push('Secure')
+  if (secure || cookieSameSite === 'none') parts.push('Secure')
   return parts.join('; ')
 }
 
-export function clearSessionCookie() {
-  return `${ADMIN_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`
+export function clearSessionCookie({ secure = false, sameSite = 'strict' } = {}) {
+  const cookieSameSite = normalizeSameSite(sameSite)
+  const sameSiteLabel = cookieSameSite.charAt(0).toUpperCase() + cookieSameSite.slice(1)
+  const parts = [
+    `${ADMIN_SESSION_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    `SameSite=${sameSiteLabel}`,
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+  ]
+  if (secure || cookieSameSite === 'none') parts.push('Secure')
+  return parts.join('; ')
 }

@@ -116,6 +116,21 @@ test('session cookies are HttpOnly, Strict, and parse correctly', () => {
   assert.match(clearSessionCookie(), /Max-Age=0/)
 })
 
+test('cross-site session cookies use SameSite=None and Secure', () => {
+  const cookie = serializeSessionCookie('token value', {
+    maxAgeSeconds: 3600,
+    secure: false,
+    sameSite: 'none',
+  })
+
+  assert.match(cookie, /SameSite=None/)
+  assert.match(cookie, /Secure/)
+
+  const cleared = clearSessionCookie({ sameSite: 'none' })
+  assert.match(cleared, /SameSite=None/)
+  assert.match(cleared, /Secure/)
+})
+
 test('mutation detection covers write methods', () => {
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     assert.equal(isMutationMethod(method), true)

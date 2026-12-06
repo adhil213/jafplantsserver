@@ -9,6 +9,7 @@ import {
   createStaffAccount,
   deleteAdminSession,
   deleteStaffAccount,
+  getAdminCookieSameSite,
   getAdminSessionTtlMs,
   listStaffAccounts,
   resetStaffPassword,
@@ -69,6 +70,7 @@ adminAuthRouter.post('/auth/login', loginRateLimiter, async (req, res) => {
       serializeSessionCookie(token, {
         maxAgeSeconds,
         secure: shouldUseSecureCookies(req),
+        sameSite: getAdminCookieSameSite(),
       })
     )
 
@@ -108,7 +110,13 @@ adminAuthRouter.post('/auth/change-password', requireAdmin, requireCsrf, async (
 adminAuthRouter.post('/auth/logout', requireAdmin, requireCsrf, async (req, res) => {
   try {
     await deleteAdminSession(req.adminSession._id)
-    res.setHeader('Set-Cookie', clearSessionCookie())
+    res.setHeader(
+      'Set-Cookie',
+      clearSessionCookie({
+        secure: shouldUseSecureCookies(req),
+        sameSite: getAdminCookieSameSite(),
+      })
+    )
     return res.json({ ok: true })
   } catch (error) {
     return sendAuthError(res, error, 'Could not sign out right now')

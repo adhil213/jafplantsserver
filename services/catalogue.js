@@ -33,6 +33,7 @@ const PUBLIC_LISTING_PROJECT = {
   colour: 1,
   pricePaise: 1,
   availability: 1,
+  status: 1,
   createdAt: 1,
   image: 1,
   condition: 1,
@@ -82,7 +83,15 @@ function firstImageUrl(images) {
 
 function newListingPipeline(query, searchRegex) {
   return [
-    { $match: { isActive: true, quantity: { $gt: 0 } } },
+    {
+      $match: {
+        $or: [
+          { status: 'available', isActive: true, quantity: { $gt: 0 } },
+          { status: { $in: ['reserved', 'sold'] } },
+          { status: { $exists: false }, isActive: true, quantity: { $gt: 0 } },
+        ],
+      },
+    },
     productLookup,
     { $unwind: '$product' },
     { $match: { 'product.isActive': true } },
@@ -91,6 +100,9 @@ function newListingPipeline(query, searchRegex) {
     { $match: { 'branch.active': true } },
     {
       $addFields: {
+        resolvedStatus: {
+          $ifNull: ['$status', { $cond: ['$isActive', 'available', 'transferring'] }],
+        },
         resolvedPricePaise: {
           $ifNull: ['$priceOverridePaise', '$product.basePricePaise'],
         },
@@ -117,14 +129,52 @@ function newListingPipeline(query, searchRegex) {
             branchSlug: '$branch.slug',
             whatsappNumber: '$branch.whatsappNumber',
             pricePaise: '$resolvedPricePaise',
+            status: '$resolvedStatus',
           },
         },
+        statuses: { $addToSet: '$resolvedStatus' },
         pricePaise: { $min: '$resolvedPricePaise' },
         createdAt: { $max: '$createdAt' },
       },
     },
     {
       $addFields: {
+        status: {
+          $switch: {
+            branches: [
+              {
+                case: { $in: ['available', '$statuses'] },
+                then: 'available',
+              },
+              {
+                case: { $in: ['reserved', '$statuses'] },
+                then: 'reserved',
+              },
+            ],
+            default: 'sold',
+          },
+        },
+        availablePricePaise: {
+          $cond: [
+            { $in: ['available', '$statuses'] },
+            {
+              $min: {
+                $map: {
+                  input: {
+                    $filter: {
+                      input: '$availability',
+                      as: 'entry',
+                      cond: { $eq: ['$$entry.status', 'available'] },
+                    },
+                  },
+                  as: 'entry',
+                  in: '$$entry.pricePaise',
+                },
+              },
+            },
+            '$pricePaise',
+          ],
+        },
         availability: {
           $sortArray: { input: '$availability', sortBy: { branch: 1 } },
         },
@@ -133,6 +183,7 @@ function newListingPipeline(query, searchRegex) {
     {
       $project: {
         ...PUBLIC_LISTING_PROJECT,
+        pricePaise: { $ifNull: ['$availablePricePaise', '$pricePaise'] },
         listingKey: {
           $concat: [
             { $toString: '$_id.product' },
@@ -160,7 +211,7 @@ function newListingPipeline(query, searchRegex) {
 
 function usedListingPipeline(query, searchRegex) {
   return [
-    { $match: { status: 'available' } },
+    { $match: { status: { $in: ['available', 'reserved', 'sold'] } } },
     productLookup,
     { $unwind: '$product' },
     { $match: { 'product.isActive': true } },
@@ -193,6 +244,7 @@ function usedListingPipeline(query, searchRegex) {
             branchSlug: '$branch.slug',
             whatsappNumber: '$branch.whatsappNumber',
             pricePaise: '$pricePaise',
+            status: '$status',
           },
         ],
       },
@@ -237,11 +289,13 @@ function toPublicListing(item) {
     batteryHealth: item.batteryHealth ?? null,
     cycleCount: item.cycleCount ?? null,
     pricePaise: item.pricePaise,
+    status: ['reserved', 'sold'].includes(item.status) ? item.status : 'available',
     availability: (item.availability || []).map((entry) => ({
       branch: entry.branch,
       branchSlug: entry.branchSlug,
       whatsappNumber: entry.whatsappNumber || '',
       pricePaise: entry.pricePaise,
+      status: ['reserved', 'sold'].includes(entry.status) ? entry.status : 'available',
     })),
     image: item.image ?? null,
     createdAt: item.createdAt,
@@ -329,7 +383,15 @@ export async function getCatalogueFacets() {
 async function loadCatalogueFacets() {
   const [newResult, usedResult, activeBranches] = await Promise.all([
     Inventory.aggregate([
-      { $match: { isActive: true, quantity: { $gt: 0 } } },
+      {
+        $match: {
+          $or: [
+            { status: 'available', isActive: true, quantity: { $gt: 0 } },
+            { status: { $in: ['reserved', 'sold'] } },
+            { status: { $exists: false }, isActive: true, quantity: { $gt: 0 } },
+          ],
+        },
+      },
       productLookup,
       { $unwind: '$product' },
       { $match: { 'product.isActive': true } },
@@ -362,7 +424,7 @@ async function loadCatalogueFacets() {
       },
     ]).exec(),
     UsedDevice.aggregate([
-      { $match: { status: 'available' } },
+      { $match: { status: { $in: ['available', 'reserved', 'sold'] } } },
       productLookup,
       { $unwind: '$product' },
       { $match: { 'product.isActive': true } },
@@ -438,18 +500,31 @@ async function loadProductDetail(productId) {
   if (!product) return null
 
   const [inventory, used] = await Promise.all([
-    Inventory.find({ product: product._id, isActive: true, quantity: { $gt: 0 } })
+    Inventory.find({
+      product: product._id,
+      $or: [
+        { status: 'available', isActive: true, quantity: { $gt: 0 } },
+        { status: { $in: ['reserved', 'sold'] } },
+        { status: { $exists: false }, isActive: true, quantity: { $gt: 0 } },
+      ],
+    })
       .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
       .lean(),
-    UsedDevice.find({ product: product._id, status: 'available' })
+    UsedDevice.find({
+      product: product._id,
+      status: { $in: ['available', 'reserved', 'sold'] },
+    })
       .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
-      .select('storage colour condition batteryHealth cycleCount pricePaise images createdAt')
+      .select('storage colour condition batteryHealth cycleCount pricePaise images createdAt status')
       .lean(),
   ])
 
   const newGroups = new Map()
   for (const item of inventory) {
     if (!item.branch) continue
+    const status = item.status || (item.isActive ? 'available' : 'transferring')
+    if (!['available', 'reserved', 'sold'].includes(status)) continue
+
     const key = `${item.storage}|${item.colour || ''}`
     const price =
       item.priceOverridePaise != null ? item.priceOverridePaise : product.basePricePaise
@@ -463,6 +538,8 @@ async function loadProductDetail(productId) {
       batteryHealth: item.batteryHealth ?? 100,
       cycleCount: item.cycleCount ?? 0,
       pricePaise: price,
+      availablePricePaise: null,
+      statuses: new Set(),
       availability: [],
       createdAt: item.createdAt,
       image: null,
@@ -472,10 +549,29 @@ async function loadProductDetail(productId) {
       branchSlug: item.branch.slug,
       whatsappNumber: item.branch.whatsappNumber || '',
       pricePaise: price,
+      status,
     })
+    group.statuses.add(status)
+    if (status === 'available' && (group.availablePricePaise == null || price < group.availablePricePaise)) {
+      group.availablePricePaise = price
+    }
     if (price < group.pricePaise) group.pricePaise = price
     newGroups.set(key, group)
   }
+
+  const newListings = [...newGroups.values()].map((group) => {
+    const status = group.statuses.has('available')
+      ? 'available'
+      : group.statuses.has('reserved')
+        ? 'reserved'
+        : 'sold'
+    const { statuses, availablePricePaise, ...listing } = group
+    return {
+      ...listing,
+      status,
+      pricePaise: availablePricePaise ?? group.pricePaise,
+    }
+  })
 
   const usedListings = used
     .filter((item) => item.branch)
@@ -489,19 +585,21 @@ async function loadProductDetail(productId) {
       batteryHealth: item.batteryHealth ?? null,
       cycleCount: item.cycleCount ?? null,
       pricePaise: item.pricePaise,
+      status: item.status,
       availability: [
         {
           branch: item.branch.name,
           branchSlug: item.branch.slug,
           whatsappNumber: item.branch.whatsappNumber || '',
           pricePaise: item.pricePaise,
+          status: item.status,
         },
       ],
       createdAt: item.createdAt,
       image: item.images?.[0] || null,
     }))
 
-  const listings = [...newGroups.values(), ...usedListings].map((listing) => ({
+  const listings = [...newListings, ...usedListings].map((listing) => ({
     ...listing,
     productId: String(product._id),
     brand: product.brand,
