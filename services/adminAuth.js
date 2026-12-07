@@ -332,8 +332,11 @@ export function getAdminCookieSameSite() {
 
 export function shouldUseSecureCookies(req) {
   const configured = String(process.env.ADMIN_COOKIE_SECURE ?? '').trim().toLowerCase()
-  if (configured === 'true') return true
   if (configured === 'false') return false
+  if (configured === 'true') {
+    if (process.env.NODE_ENV === 'production') return true
+    return Boolean(req?.secure)
+  }
   return process.env.NODE_ENV === 'production' || Boolean(req?.secure)
 }
 
