@@ -92,20 +92,26 @@ adminAuthRouter.get('/auth/session', requireAdmin, (req, res) => {
   })
 })
 
-adminAuthRouter.post('/auth/change-password', requireAdmin, requireCsrf, async (req, res) => {
-  try {
-    const user = await changeOwnPassword(req.adminUser._id, {
-      currentPassword: req.body?.currentPassword,
-      newPassword: req.body?.newPassword,
-      keepSessionId: req.adminSession._id,
-    })
+adminAuthRouter.post(
+  '/auth/change-password',
+  requireAdmin,
+  requireSuperAdmin,
+  requireCsrf,
+  async (req, res) => {
+    try {
+      const user = await changeOwnPassword(req.adminUser._id, {
+        currentPassword: req.body?.currentPassword,
+        newPassword: req.body?.newPassword,
+        keepSessionId: req.adminSession._id,
+      })
 
-    if (!user) return res.status(404).json({ error: 'Admin account not found' })
-    return res.json({ ok: true, user })
-  } catch (error) {
-    return sendAuthError(res, error, 'Could not change the password')
+      if (!user) return res.status(404).json({ error: 'Admin account not found' })
+      return res.json({ ok: true, user })
+    } catch (error) {
+      return sendAuthError(res, error, 'Could not change the password')
+    }
   }
-})
+)
 
 adminAuthRouter.post('/auth/logout', requireAdmin, requireCsrf, async (req, res) => {
   try {
