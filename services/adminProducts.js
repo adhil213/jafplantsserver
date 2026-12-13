@@ -209,6 +209,32 @@ function normalizePhone(value) {
   return String(value ?? '').replace(/\D/g, '').slice(0, 15)
 }
 
+function normalizeLocationText(value) {
+  return String(value ?? '').trim().slice(0, 300)
+}
+
+function normalizeLocationUrl(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    const error = new Error('Location link must be a valid URL')
+    error.statusCode = 400
+    throw error
+  }
+
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    const error = new Error('Location link must start with http:// or https://')
+    error.statusCode = 400
+    throw error
+  }
+
+  return url.toString()
+}
+
 function toAdminBranch(branch) {
   if (!branch) return null
   return {
@@ -216,6 +242,8 @@ function toAdminBranch(branch) {
     name: branch.name,
     slug: branch.slug,
     whatsappNumber: branch.whatsappNumber || '',
+    locationText: branch.locationText || '',
+    locationUrl: branch.locationUrl || '',
     active: branch.active,
   }
 }
@@ -342,7 +370,7 @@ export async function listAdminBranches() {
 async function loadAdminBranches() {
   const branches = await Branch.find()
     .sort({ name: 1 })
-    .select('name slug whatsappNumber active')
+    .select('name slug whatsappNumber locationText locationUrl active')
     .lean()
 
   return branches.map(toAdminBranch)
@@ -369,6 +397,8 @@ export async function createAdminBranch(input = {}) {
     name,
     slug,
     whatsappNumber: normalizePhone(input.whatsappNumber),
+    locationText: normalizeLocationText(input.locationText),
+    locationUrl: normalizeLocationUrl(input.locationUrl),
     active: input.active !== false,
   })
 
@@ -408,6 +438,14 @@ export async function updateAdminBranch(id, input = {}) {
 
   if (input.whatsappNumber !== undefined) {
     branch.whatsappNumber = normalizePhone(input.whatsappNumber)
+  }
+
+  if (input.locationText !== undefined) {
+    branch.locationText = normalizeLocationText(input.locationText)
+  }
+
+  if (input.locationUrl !== undefined) {
+    branch.locationUrl = normalizeLocationUrl(input.locationUrl)
   }
 
   if (input.active !== undefined) branch.active = Boolean(input.active)

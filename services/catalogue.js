@@ -128,6 +128,8 @@ function newListingPipeline(query, searchRegex) {
             branch: '$branch.name',
             branchSlug: '$branch.slug',
             whatsappNumber: '$branch.whatsappNumber',
+            locationText: '$branch.locationText',
+            locationUrl: '$branch.locationUrl',
             pricePaise: '$resolvedPricePaise',
             status: '$resolvedStatus',
           },
@@ -243,6 +245,8 @@ function usedListingPipeline(query, searchRegex) {
             branch: '$branch.name',
             branchSlug: '$branch.slug',
             whatsappNumber: '$branch.whatsappNumber',
+            locationText: '$branch.locationText',
+            locationUrl: '$branch.locationUrl',
             pricePaise: '$pricePaise',
             status: '$status',
           },
@@ -294,6 +298,8 @@ function toPublicListing(item) {
       branch: entry.branch,
       branchSlug: entry.branchSlug,
       whatsappNumber: entry.whatsappNumber || '',
+      locationText: entry.locationText || '',
+      locationUrl: entry.locationUrl || '',
       pricePaise: entry.pricePaise,
       status: ['reserved', 'sold'].includes(entry.status) ? entry.status : 'available',
     })),
@@ -513,13 +519,21 @@ async function loadProductDetail(productId) {
         { status: { $exists: false }, isActive: true, quantity: { $gt: 0 } },
       ],
     })
-      .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
+      .populate({
+        path: 'branch',
+        match: { active: true },
+        select: 'name slug whatsappNumber locationText locationUrl',
+      })
       .lean(),
     UsedDevice.find({
       product: product._id,
       status: { $in: ['available', 'reserved', 'sold'] },
     })
-      .populate({ path: 'branch', match: { active: true }, select: 'name slug whatsappNumber' })
+      .populate({
+        path: 'branch',
+        match: { active: true },
+        select: 'name slug whatsappNumber locationText locationUrl',
+      })
       .select('storage colour condition batteryHealth cycleCount pricePaise images createdAt status')
       .lean(),
   ])
@@ -553,6 +567,8 @@ async function loadProductDetail(productId) {
       branch: item.branch.name,
       branchSlug: item.branch.slug,
       whatsappNumber: item.branch.whatsappNumber || '',
+      locationText: item.branch.locationText || '',
+      locationUrl: item.branch.locationUrl || '',
       pricePaise: price,
       status,
     })
@@ -596,6 +612,8 @@ async function loadProductDetail(productId) {
           branch: item.branch.name,
           branchSlug: item.branch.slug,
           whatsappNumber: item.branch.whatsappNumber || '',
+          locationText: item.branch.locationText || '',
+          locationUrl: item.branch.locationUrl || '',
           pricePaise: item.pricePaise,
           status: item.status,
         },
