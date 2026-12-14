@@ -1,7 +1,8 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import multer from 'multer'
 import { createRateLimiterFromEnv } from '../lib/rateLimit.js'
 import { requireAdmin, requireCsrf, requireSuperAdmin } from '../middleware/adminAuth.js'
+import { deleteAdminActivity, listAdminActivity, logAdminActivity } from '../services/adminActivity.js'
 import {
   createAdminBranch,
   createAdminBrand,
@@ -126,6 +127,38 @@ adminRouter.use((req, res, next) => {
   return adminMutationLimiter(req, res, next)
 })
 
+adminRouter.get('/activity', requireSuperAdmin, async (req, res) => {
+  try {
+    const items = await listAdminActivity({
+      from: req.query.from,
+      to: req.query.to,
+      limit: req.query.limit,
+    })
+    res.json({ items })
+  } catch (error) {
+    sendAdminError(res, error, 'Failed to load activity logs')
+  }
+})
+
+adminRouter.delete('/activity', requireSuperAdmin, async (req, res) => {
+  try {
+    const result = await deleteAdminActivity({
+      ids: req.body?.ids,
+      from: req.body?.from,
+      to: req.body?.to,
+    })
+    await logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'activity-log',
+      entityLabel: 'Activity logs',
+      details: `Deleted ${result.deletedCount} log(s)`,
+    })
+    res.json({ ok: true, ...result })
+  } catch (error) {
+    sendAdminError(res, error, 'Failed to delete activity logs')
+  }
+})
+
 adminRouter.get('/home-featured', async (req, res) => {
   try {
     const productIds = await getFeaturedProductIds()
@@ -138,6 +171,12 @@ adminRouter.get('/home-featured', async (req, res) => {
 adminRouter.put('/home-featured', async (req, res) => {
   try {
     const productIds = await saveFeaturedProductIds(req.body?.productIds)
+    void logAdminActivity(req.adminUser, {
+      action: 'update',
+      entityType: 'home-featured',
+      entityLabel: 'Home picks',
+      details: `${productIds.length} product(s) selected`,
+    })
     res.json({ productIds })
   } catch (error) {
     sendAdminError(res, error, 'Failed to save home picks')
@@ -156,6 +195,13 @@ adminRouter.get('/products', async (req, res) => {
 adminRouter.post('/products', async (req, res) => {
   try {
     const product = await createAdminProduct(req.body)
+    void logAdminActivity(req.adminUser, {
+      action: 'create',
+      entityType: 'product',
+      entityId: product?.id,
+      entityLabel: product?.name || product?.model || 'Product',
+      details: [product?.brand, product?.model].filter(Boolean).join(' '),
+    })
     res.status(201).json({ product })
   } catch (error) {
     sendAdminError(res, error, 'Failed to create product')
@@ -166,6 +212,15 @@ adminRouter.put('/products/:id', async (req, res) => {
   try {
     const product = await updateAdminProduct(req.params.id, req.body)
     if (!product) return res.status(404).json({ error: 'Product not found' })
+    if (req.query.skipLog !== '1') {
+      void logAdminActivity(req.adminUser, {
+        action: 'update',
+        entityType: 'product',
+        entityId: product?.id || req.params.id,
+        entityLabel: product?.name || product?.model || 'Product',
+        details: [product?.brand, product?.model].filter(Boolean).join(' '),
+      })
+    }
     return res.json({ product })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to update product')
@@ -176,6 +231,13 @@ adminRouter.delete('/products/:id', async (req, res) => {
   try {
     const deleted = await deleteAdminProduct(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Product not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'product',
+      entityId: req.params.id,
+      entityLabel: deleted?.name || deleted?.model || 'Product',
+      details: [deleted?.brand, deleted?.model].filter(Boolean).join(' '),
+    })
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete product')
@@ -190,6 +252,12 @@ adminRouter.post('/uploads', uploadRateLimiter, acceptProductImages, async (req,
     }
 
     const images = await uploadProductImages(files)
+    void logAdminActivity(req.adminUser, {
+      action: 'upload',
+      entityType: 'image',
+      entityLabel: 'Product images',
+      details: `${images.length} image(s) uploaded`,
+    })
     return res.status(201).json({ images })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to upload images')
@@ -202,6 +270,12 @@ adminRouter.delete('/uploads', imageDeleteRateLimiter, async (req, res) => {
     if (!publicId) return res.status(400).json({ error: 'Image public ID is required' })
 
     await deleteCloudinaryImage(publicId)
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'image',
+      entityLabel: 'Uploaded image',
+      entityId: publicId,
+    })
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete image')
@@ -212,6 +286,12 @@ adminRouter.delete('/products/:id/images', imageDeleteRateLimiter, async (req, r
   try {
     const images = await deleteAdminProductImage(req.params.id, req.body)
     if (!images) return res.status(404).json({ error: 'Product not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'product-image',
+      entityId: req.params.id,
+      entityLabel: 'Product image',
+    })
     return res.json({ images })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete product image')
@@ -230,6 +310,12 @@ adminRouter.get('/branches', async (req, res) => {
 adminRouter.post('/branches', requireSuperAdmin, async (req, res) => {
   try {
     const branch = await createAdminBranch(req.body)
+    void logAdminActivity(req.adminUser, {
+      action: 'create',
+      entityType: 'branch',
+      entityId: branch?.id,
+      entityLabel: branch?.name || 'Branch',
+    })
     res.status(201).json({ branch })
   } catch (error) {
     sendAdminError(res, error, 'Failed to create branch')
@@ -240,6 +326,12 @@ adminRouter.put('/branches/:id', requireSuperAdmin, async (req, res) => {
   try {
     const branch = await updateAdminBranch(req.params.id, req.body)
     if (!branch) return res.status(404).json({ error: 'Branch not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'update',
+      entityType: 'branch',
+      entityId: branch?.id || req.params.id,
+      entityLabel: branch?.name || 'Branch',
+    })
     return res.json({ branch })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to update branch')
@@ -250,6 +342,12 @@ adminRouter.delete('/branches/:id', requireSuperAdmin, async (req, res) => {
   try {
     const deleted = await deleteAdminBranch(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Branch not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'branch',
+      entityId: req.params.id,
+      entityLabel: 'Branch',
+    })
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete branch')
@@ -268,6 +366,12 @@ adminRouter.get('/brands', async (req, res) => {
 adminRouter.post('/brands', requireSuperAdmin, async (req, res) => {
   try {
     const brand = await createAdminBrand(req.body)
+    void logAdminActivity(req.adminUser, {
+      action: 'create',
+      entityType: 'brand',
+      entityId: brand?.id,
+      entityLabel: brand?.name || 'Brand',
+    })
     res.status(201).json({ brand })
   } catch (error) {
     sendAdminError(res, error, 'Failed to create brand')
@@ -278,6 +382,12 @@ adminRouter.put('/brands/:id', requireSuperAdmin, async (req, res) => {
   try {
     const brand = await updateAdminBrand(req.params.id, req.body)
     if (!brand) return res.status(404).json({ error: 'Brand not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'update',
+      entityType: 'brand',
+      entityId: brand?.id || req.params.id,
+      entityLabel: brand?.name || 'Brand',
+    })
     return res.json({ brand })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to update brand')
@@ -288,6 +398,12 @@ adminRouter.delete('/brands/:id', requireSuperAdmin, async (req, res) => {
   try {
     const deleted = await deleteAdminBrand(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Brand not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'brand',
+      entityId: req.params.id,
+      entityLabel: 'Brand',
+    })
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete brand')
@@ -298,6 +414,13 @@ adminRouter.post('/products/:productId/inventory', async (req, res) => {
   try {
     const inventoryItem = await createInventoryItem(req.params.productId, req.body)
     if (!inventoryItem) return res.status(404).json({ error: 'Product not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'create',
+      entityType: 'inventory',
+      entityId: inventoryItem?.id,
+      entityLabel: 'New phone listing',
+      details: `Product ${req.params.productId}`,
+    })
     return res.status(201).json({ inventoryItem })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to create new-phone listing')
@@ -308,6 +431,13 @@ adminRouter.put('/inventory/:id', async (req, res) => {
   try {
     const inventoryItem = await updateInventoryItem(req.params.id, req.body)
     if (!inventoryItem) return res.status(404).json({ error: 'New-phone listing not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'update',
+      entityType: 'inventory',
+      entityId: inventoryItem?.id || req.params.id,
+      entityLabel: 'New phone listing',
+      details: inventoryItem?.status ? `Status: ${inventoryItem.status}` : '',
+    })
     return res.json({ inventoryItem })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to update new-phone listing')
@@ -318,6 +448,12 @@ adminRouter.delete('/inventory/:id', async (req, res) => {
   try {
     const deleted = await deleteInventoryItem(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'New-phone listing not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'inventory',
+      entityId: req.params.id,
+      entityLabel: 'New phone listing',
+    })
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete new-phone listing')
@@ -328,6 +464,13 @@ adminRouter.post('/products/:productId/used-devices', async (req, res) => {
   try {
     const usedDevice = await createUsedDevice(req.params.productId, req.body)
     if (!usedDevice) return res.status(404).json({ error: 'Product not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'create',
+      entityType: 'used-device',
+      entityId: usedDevice?.id,
+      entityLabel: 'Used phone listing',
+      details: `Product ${req.params.productId}`,
+    })
     return res.status(201).json({ usedDevice })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to create used-phone listing')
@@ -338,6 +481,13 @@ adminRouter.put('/used-devices/:id', async (req, res) => {
   try {
     const usedDevice = await updateUsedDevice(req.params.id, req.body)
     if (!usedDevice) return res.status(404).json({ error: 'Used-phone listing not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'update',
+      entityType: 'used-device',
+      entityId: usedDevice?.id || req.params.id,
+      entityLabel: 'Used phone listing',
+      details: usedDevice?.status ? `Status: ${usedDevice.status}` : '',
+    })
     return res.json({ usedDevice })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to update used-phone listing')
@@ -348,8 +498,15 @@ adminRouter.delete('/used-devices/:id', async (req, res) => {
   try {
     const deleted = await deleteUsedDevice(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Used-phone listing not found' })
+    void logAdminActivity(req.adminUser, {
+      action: 'delete',
+      entityType: 'used-device',
+      entityId: req.params.id,
+      entityLabel: 'Used phone listing',
+    })
     return res.json({ ok: true })
   } catch (error) {
     return sendAdminError(res, error, 'Failed to delete used-phone listing')
   }
 })
+

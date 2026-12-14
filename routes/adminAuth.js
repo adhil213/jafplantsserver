@@ -1,6 +1,7 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import { createRateLimiterFromEnv } from '../lib/rateLimit.js'
 import { requireAdmin, requireCsrf, requireSuperAdmin } from '../middleware/adminAuth.js'
+import { logAdminActivity } from '../services/adminActivity.js'
 import {
   authenticateAdmin,
   changeOwnPassword,
@@ -74,6 +75,13 @@ adminAuthRouter.post('/auth/login', loginRateLimiter, async (req, res) => {
       })
     )
 
+    void logAdminActivity(user, {
+      action: 'login',
+      entityType: 'auth',
+      entityId: user._id,
+      entityLabel: user.username,
+    })
+
     return res.json({
       user: toSafeAdminUser(user),
       csrfToken,
@@ -106,6 +114,12 @@ adminAuthRouter.post(
       })
 
       if (!user) return res.status(404).json({ error: 'Admin account not found' })
+      void logAdminActivity(req.adminUser, {
+        action: 'change-password',
+        entityType: 'auth',
+        entityId: req.adminUser._id,
+        entityLabel: req.adminUser.username,
+      })
       return res.json({ ok: true, user })
     } catch (error) {
       return sendAuthError(res, error, 'Could not change the password')
@@ -116,6 +130,12 @@ adminAuthRouter.post(
 adminAuthRouter.post('/auth/logout', requireAdmin, requireCsrf, async (req, res) => {
   try {
     await deleteAdminSession(req.adminSession._id)
+    void logAdminActivity(req.adminUser, {
+      action: 'logout',
+      entityType: 'auth',
+      entityId: req.adminUser._id,
+      entityLabel: req.adminUser.username,
+    })
     res.setHeader(
       'Set-Cookie',
       clearSessionCookie({
@@ -144,6 +164,12 @@ adminAuthRouter.post('/staff', requireAdmin, requireSuperAdmin, requireCsrf, asy
       username: req.body?.username,
       password: req.body?.password,
     })
+    void logAdminActivity(req.adminUser, {
+      action: 'create',
+      entityType: 'staff',
+      entityId: result?.staff?.id,
+      entityLabel: result?.staff?.username || 'Staff',
+    })
     res.status(201).json(result)
   } catch (error) {
     sendAuthError(res, error, 'Failed to create staff account')
@@ -163,6 +189,12 @@ adminAuthRouter.patch(
 
       const staff = await setStaffActive(req.params.id, req.body.isActive)
       if (!staff) return res.status(404).json({ error: 'Staff account not found' })
+      void logAdminActivity(req.adminUser, {
+        action: req.body.isActive ? 'activate' : 'deactivate',
+        entityType: 'staff',
+        entityId: staff.id,
+        entityLabel: staff.username,
+      })
       return res.json({ staff })
     } catch (error) {
       return sendAuthError(res, error, 'Failed to update staff account')
@@ -179,6 +211,12 @@ adminAuthRouter.post(
     try {
       const result = await resetStaffPassword(req.params.id, req.body?.password)
       if (!result) return res.status(404).json({ error: 'Staff account not found' })
+      void logAdminActivity(req.adminUser, {
+        action: 'reset-password',
+        entityType: 'staff',
+        entityId: result?.staff?.id || req.params.id,
+        entityLabel: result?.staff?.username || 'Staff',
+      })
       return res.json(result)
     } catch (error) {
       return sendAuthError(res, error, 'Failed to reset staff password')
@@ -195,6 +233,12 @@ adminAuthRouter.delete(
     try {
       const staff = await deleteStaffAccount(req.params.id)
       if (!staff) return res.status(404).json({ error: 'Staff account not found' })
+      void logAdminActivity(req.adminUser, {
+        action: 'delete',
+        entityType: 'staff',
+        entityId: staff.id,
+        entityLabel: staff.username,
+      })
       return res.json({ ok: true })
     } catch (error) {
       return sendAuthError(res, error, 'Failed to delete staff account')

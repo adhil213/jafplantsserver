@@ -268,8 +268,12 @@ function toBranch(branch) {
 }
 
 function toInventoryItem(item) {
+  const product = item.product && typeof item.product === 'object' && item.product.brand
+    ? { id: String(item.product._id), brand: item.product.brand, model: item.product.model, name: item.product.name }
+    : undefined
   return {
     id: String(item._id),
+    product,
     branch: toBranch(item.branch),
     storage: item.storage,
     colour: item.colour || '',
@@ -284,8 +288,12 @@ function toInventoryItem(item) {
 }
 
 function toUsedDevice(item) {
+  const product = item.product && typeof item.product === 'object' && item.product.brand
+    ? { id: String(item.product._id), brand: item.product.brand, model: item.product.model, name: item.product.name }
+    : undefined
   return {
     id: String(item._id),
+    product,
     branch: toBranch(item.branch),
     storage: item.storage,
     colour: item.colour || '',
@@ -578,7 +586,10 @@ export async function createInventoryItem(productId, input) {
   const data = pickInventoryFields(input)
   await assertBranchExists(data.branch)
   const inventoryItem = await Inventory.create({ ...data, product: productId })
-  await inventoryItem.populate({ path: 'branch', select: 'name slug' })
+  await inventoryItem.populate([
+    { path: 'branch', select: 'name slug' },
+    { path: 'product', select: 'brand model name' },
+  ])
 
   invalidateAdminCache()
   return toInventoryItem(inventoryItem)
@@ -594,6 +605,7 @@ export async function updateInventoryItem(id, input) {
     runValidators: true,
   })
     .populate({ path: 'branch', select: 'name slug' })
+    .populate({ path: 'product', select: 'brand model name' })
     .lean()
 
   if (!inventoryItem) return null
@@ -619,7 +631,10 @@ export async function createUsedDevice(productId, input) {
   const data = pickUsedDeviceFields(input)
   await assertBranchExists(data.branch)
   const usedDevice = await UsedDevice.create({ ...data, product: productId })
-  await usedDevice.populate({ path: 'branch', select: 'name slug' })
+  await usedDevice.populate([
+    { path: 'branch', select: 'name slug' },
+    { path: 'product', select: 'brand model name' },
+  ])
 
   invalidateAdminCache()
   return toUsedDevice(usedDevice)
@@ -635,6 +650,7 @@ export async function updateUsedDevice(id, input) {
     runValidators: true,
   })
     .populate({ path: 'branch', select: 'name slug' })
+    .populate({ path: 'product', select: 'brand model name' })
     .lean()
 
   if (!usedDevice) return null
