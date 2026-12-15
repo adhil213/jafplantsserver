@@ -322,8 +322,8 @@ export function readSessionToken(req) {
 
 function normalizeSameSite(value) {
   const sameSite = String(value ?? '').trim().toLowerCase()
-  if (sameSite === 'none' || sameSite === 'lax') return sameSite
-  return 'strict'
+  if (sameSite === 'none' || sameSite === 'strict') return sameSite
+  return 'lax'
 }
 
 export function getAdminCookieSameSite() {
@@ -342,7 +342,7 @@ export function shouldUseSecureCookies(req) {
 
 export function serializeSessionCookie(
   token,
-  { maxAgeSeconds, secure = false, sameSite = 'strict' } = {}
+  { maxAgeSeconds, secure = false, sameSite = 'lax' } = {}
 ) {
   const maxAge = Math.max(0, Math.floor(Number(maxAgeSeconds) || 0))
   const cookieSameSite = normalizeSameSite(sameSite)
@@ -358,7 +358,7 @@ export function serializeSessionCookie(
   return parts.join('; ')
 }
 
-export function clearSessionCookie({ secure = false, sameSite = 'strict' } = {}) {
+export function clearSessionCookie({ secure = false, sameSite = 'lax' } = {}) {
   const cookieSameSite = normalizeSameSite(sameSite)
   const sameSiteLabel = cookieSameSite.charAt(0).toUpperCase() + cookieSameSite.slice(1)
   const parts = [
