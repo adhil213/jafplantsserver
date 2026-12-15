@@ -14,9 +14,26 @@ function buildSearch(searchRegex) {
   ]
 }
 
+function applyCategory(match, query) {
+  const category = query.category
+  if (category === 'android') {
+    if (!query.brand) match['product.brand'] = { $nin: ['Apple'] }
+    match['product.category'] = { $in: ['phone', null, ''] }
+    return
+  }
+  if (category === 'laptop') {
+    match['product.category'] = 'laptop'
+    return
+  }
+  if (category === 'accessories') {
+    match['product.category'] = 'accessories'
+  }
+}
+
 export function buildNewListingMatch(query, searchRegex) {
   const match = {}
   if (query.brand) match['product.brand'] = query.brand
+  if (query.category) applyCategory(match, query)
   if (query.storage) match.storage = query.storage
   if (query.colour) match.colour = query.colour
   if (query.branch) match['branch.slug'] = query.branch
@@ -33,6 +50,7 @@ export function buildNewListingMatch(query, searchRegex) {
 export function buildUsedListingMatch(query, searchRegex) {
   const match = {}
   if (query.brand) match['product.brand'] = query.brand
+  if (query.category) applyCategory(match, query)
   if (query.storage) match.storage = query.storage
   if (query.colour) match.colour = query.colour
   if (query.branch) match['branch.slug'] = query.branch

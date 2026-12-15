@@ -414,12 +414,17 @@ adminRouter.post('/products/:productId/inventory', async (req, res) => {
   try {
     const inventoryItem = await createInventoryItem(req.params.productId, req.body)
     if (!inventoryItem) return res.status(404).json({ error: 'Product not found' })
+    const parts = [
+      inventoryItem?.product?.name || [inventoryItem?.product?.brand, inventoryItem?.product?.model].filter(Boolean).join(' '),
+      inventoryItem?.storage,
+      inventoryItem?.branch?.name,
+    ].filter(Boolean)
     void logAdminActivity(req.adminUser, {
       action: 'create',
       entityType: 'inventory',
       entityId: inventoryItem?.id,
-      entityLabel: 'New phone listing',
-      details: `Product ${req.params.productId}`,
+      entityLabel: parts[0] || 'New phone listing',
+      details: parts.slice(1).join(' - '),
     })
     return res.status(201).json({ inventoryItem })
   } catch (error) {
@@ -431,12 +436,18 @@ adminRouter.put('/inventory/:id', async (req, res) => {
   try {
     const inventoryItem = await updateInventoryItem(req.params.id, req.body)
     if (!inventoryItem) return res.status(404).json({ error: 'New-phone listing not found' })
+    const parts = [
+      inventoryItem?.product?.name || [inventoryItem?.product?.brand, inventoryItem?.product?.model].filter(Boolean).join(' '),
+      inventoryItem?.storage,
+      inventoryItem?.branch?.name,
+      inventoryItem?.status ? `Status: ${inventoryItem.status}` : '',
+    ].filter(Boolean)
     void logAdminActivity(req.adminUser, {
       action: 'update',
       entityType: 'inventory',
       entityId: inventoryItem?.id || req.params.id,
-      entityLabel: 'New phone listing',
-      details: inventoryItem?.status ? `Status: ${inventoryItem.status}` : '',
+      entityLabel: parts[0] || 'New phone listing',
+      details: parts.slice(1).join(' - '),
     })
     return res.json({ inventoryItem })
   } catch (error) {
@@ -448,11 +459,17 @@ adminRouter.delete('/inventory/:id', async (req, res) => {
   try {
     const deleted = await deleteInventoryItem(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'New-phone listing not found' })
+    const parts = [
+      deleted?.product?.name || [deleted?.product?.brand, deleted?.product?.model].filter(Boolean).join(' '),
+      deleted?.storage,
+      deleted?.branch?.name,
+    ].filter(Boolean)
     void logAdminActivity(req.adminUser, {
       action: 'delete',
       entityType: 'inventory',
-      entityId: req.params.id,
-      entityLabel: 'New phone listing',
+      entityId: deleted?.id || req.params.id,
+      entityLabel: parts[0] || 'New phone listing',
+      details: parts.slice(1).join(' - '),
     })
     return res.json({ ok: true })
   } catch (error) {
@@ -498,11 +515,17 @@ adminRouter.delete('/used-devices/:id', async (req, res) => {
   try {
     const deleted = await deleteUsedDevice(req.params.id)
     if (!deleted) return res.status(404).json({ error: 'Used-phone listing not found' })
+    const parts = [
+      deleted?.product?.name || [deleted?.product?.brand, deleted?.product?.model].filter(Boolean).join(' '),
+      deleted?.storage,
+      deleted?.branch?.name,
+    ].filter(Boolean)
     void logAdminActivity(req.adminUser, {
       action: 'delete',
       entityType: 'used-device',
-      entityId: req.params.id,
-      entityLabel: 'Used phone listing',
+      entityId: deleted?.id || req.params.id,
+      entityLabel: parts[0] || 'Used phone listing',
+      details: parts.slice(1).join(' - '),
     })
     return res.json({ ok: true })
   } catch (error) {

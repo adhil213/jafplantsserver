@@ -11,6 +11,7 @@ const productImageSchema = new mongoose.Schema(
 const productSchema = new mongoose.Schema(
   {
     code: { type: String, trim: true },
+    category: { type: String, enum: ['phone', 'laptop', 'accessories'], default: 'phone', index: true },
     brand: { type: String, required: true, trim: true, index: true },
     model: { type: String, required: true, trim: true },
     name: { type: String, required: true, trim: true },

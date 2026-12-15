@@ -10,6 +10,7 @@ import { deleteCloudinaryImage } from './cloudinary.js'
 
 const PRODUCT_FIELDS = [
   'code',
+  'category',
   'brand',
   'model',
   'name',
@@ -615,11 +616,17 @@ export async function updateInventoryItem(id, input) {
 }
 
 export async function deleteInventoryItem(id) {
-  if (!mongoose.isValidObjectId(id)) return false
+  if (!mongoose.isValidObjectId(id)) return null
 
   const inventoryItem = await Inventory.findByIdAndDelete(id)
+    .populate('branch', 'name')
+    .populate({
+      path: 'usedDevice',
+      populate: { path: 'product', populate: { path: 'brand', select: 'name' } },
+    })
+    .lean()
   if (inventoryItem) invalidateAdminCache()
-  return Boolean(inventoryItem)
+  return inventoryItem ? toInventoryItem(inventoryItem) : null
 }
 
 export async function createUsedDevice(productId, input) {
@@ -660,11 +667,14 @@ export async function updateUsedDevice(id, input) {
 }
 
 export async function deleteUsedDevice(id) {
-  if (!mongoose.isValidObjectId(id)) return false
+  if (!mongoose.isValidObjectId(id)) return null
 
   const usedDevice = await UsedDevice.findByIdAndDelete(id)
+    .populate('branch', 'name')
+    .populate({ path: 'product', populate: { path: 'brand', select: 'name' } })
+    .lean()
   if (usedDevice) invalidateAdminCache()
-  return Boolean(usedDevice)
+  return usedDevice ? toUsedDevice(usedDevice) : null
 }
 
 export async function createAdminProduct(input) {

@@ -25,6 +25,7 @@ const optionalMoney = z.coerce
 
 const schema = z.object({
   brand: optionalLower(20),
+  category: z.enum(['android', 'laptop', 'accessories']).optional().catch(undefined),
   condition: z.enum(['new', 'used']).optional().catch(undefined),
   storage: optionalText(16),
   colour: optionalText(32),
@@ -59,6 +60,7 @@ export function parseCatalogueQuery(raw = {}) {
   return {
     brand: data.brand ? brandNameFromSlug(data.brand) : null,
     brandSlug: data.brand ?? null,
+    category: data.category ?? null,
     condition: data.condition ?? null,
     storage: data.storage ?? null,
     colour: data.colour ?? null,
