@@ -14,6 +14,7 @@ import {
   deleteAdminProduct,
   deleteAdminProductImage,
   deleteInventoryItem,
+  deleteUnusedCloudinaryImage,
   deleteUsedDevice,
   listAdminBranches,
   listAdminBrands,
@@ -28,7 +29,7 @@ import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_BYTES,
   MAX_PRODUCT_IMAGES,
-  deleteCloudinaryImage,
+  isAllowedProductImagePublicId,
   uploadProductImages,
 } from '../services/cloudinary.js'
 import {
@@ -268,8 +269,14 @@ adminRouter.delete('/uploads', imageDeleteRateLimiter, async (req, res) => {
   try {
     const publicId = String(req.body?.publicId ?? '').trim()
     if (!publicId) return res.status(400).json({ error: 'Image public ID is required' })
+    if (!isAllowedProductImagePublicId(publicId)) {
+      return res.status(400).json({ error: 'Invalid image public ID' })
+    }
 
-    await deleteCloudinaryImage(publicId)
+    const deleted = await deleteUnusedCloudinaryImage(publicId)
+    if (!deleted) {
+      return res.status(409).json({ error: 'Image is still used by a product. Remove it from the product first.' })
+    }
     void logAdminActivity(req.adminUser, {
       action: 'delete',
       entityType: 'image',

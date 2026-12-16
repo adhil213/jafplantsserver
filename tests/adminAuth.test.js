@@ -99,12 +99,12 @@ test('session tokens are random and stored only as hashes', () => {
   assert.notEqual(hashSessionToken(token), hashSessionToken(otherToken))
 })
 
-test('session cookies are HttpOnly, Strict, and parse correctly', () => {
+test('session cookies are HttpOnly, Lax by default, and parse correctly', () => {
   const cookie = serializeSessionCookie('token value', { maxAgeSeconds: 3600, secure: true })
 
   assert.match(cookie, /^jaf_admin_session=token%20value;/)
   assert.match(cookie, /HttpOnly/)
-  assert.match(cookie, /SameSite=Strict/)
+  assert.match(cookie, /SameSite=Lax/)
   assert.match(cookie, /Secure/)
   assert.match(cookie, /Max-Age=3600/)
 

@@ -12,3 +12,7 @@ export async function connectDB() {
 export async function disconnectDB() {
   await mongoose.disconnect()
 }
+
+export function isDbReady() {
+  return mongoose.connection.readyState === 1
+}

@@ -13,9 +13,46 @@ function readConfig() {
   }
 }
 
+export function getCloudinaryFolder() {
+  return readConfig().folder
+}
+
 export function isCloudinaryConfigured() {
   const config = readConfig()
   return Boolean(config.cloudName && config.apiKey && config.apiSecret)
+}
+
+export function getCloudinaryPublicId(imageUrl) {
+  const value = String(imageUrl ?? '').trim()
+  if (!value) return ''
+
+  try {
+    const url = new URL(value)
+    const marker = '/upload/'
+    const uploadIndex = url.pathname.lastIndexOf(marker)
+    if (uploadIndex === -1) return ''
+
+    let parts = url.pathname.slice(uploadIndex + marker.length).split('/').filter(Boolean)
+    const versionIndex = parts.findIndex((part) => /^v\d+$/i.test(part))
+    if (versionIndex !== -1) parts = parts.slice(versionIndex + 1)
+
+    const folderParts = getCloudinaryFolder().split('/').filter(Boolean)
+    const folderIndex = parts.findIndex((part, index) =>
+      folderParts.length > 0 && folderParts.every((folderPart, offset) => parts[index + offset] === folderPart)
+    )
+    if (folderIndex !== -1) parts = parts.slice(folderIndex)
+
+    const publicId = parts.join('/')
+    if (!publicId) return ''
+
+    try {
+      return decodeURIComponent(publicId).replace(/\.(?:jpe?g|png|webp|gif|avif)$/i, '')
+    } catch {
+      return publicId.replace(/\.(?:jpe?g|png|webp|gif|avif)$/i, '')
+    }
+  } catch {
+    return value
+  }
 }
 
 function configureCloudinary() {
@@ -76,10 +113,18 @@ export async function uploadProductImages(files = []) {
   return images
 }
 
+export function isAllowedProductImagePublicId(publicId) {
+  const value = String(publicId ?? '').trim()
+  const folder = getCloudinaryFolder()
+  if (!value || !folder) return false
+  return value === folder || value.startsWith(`${folder}/`)
+}
+
 export async function deleteCloudinaryImage(publicId) {
-  if (!publicId) return false
+  const value = String(publicId ?? '').trim()
+  if (!value) return false
 
   configureCloudinary()
-  await cloudinary.uploader.destroy(publicId, { invalidate: true })
+  await cloudinary.uploader.destroy(value, { invalidate: true })
   return true
 }

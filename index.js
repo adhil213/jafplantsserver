@@ -1,8 +1,9 @@
 import 'dotenv/config'
 import express from 'express'
+import mongoose from 'mongoose'
 import { parseAllowedOrigins, resolveCorsOrigin } from './lib/cors.js'
 import { createRateLimiterFromEnv } from './lib/rateLimit.js'
-import { connectDB, disconnectDB } from './db.js'
+import { connectDB, disconnectDB, isDbReady } from './db.js'
 import { adminRouter } from './routes/admin.js'
 import { adminAuthRouter } from './routes/adminAuth.js'
 import { catalogueRouter } from './routes/catalogue.js'
@@ -40,6 +41,8 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   }
@@ -74,11 +77,24 @@ const publicRateLimiter = createRateLimiterFromEnv({
   windowMs: 60_000,
   max: 300,
   keyPrefix: 'public',
-  skip: (req) => req.path.replace(/\/+$/, '') === '/health',
+  skip: (req) => {
+    const path = req.path.replace(/\/+$/, '')
+    return path === '/health' || path === '/ready'
+  },
 })
 
 app.use(publicRateLimiter)
-app.use(express.json())
+app.use(express.json({ limit: '200kb' }))
+app.use((error, req, res, next) => {
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body' })
+  }
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body is too large' })
+  }
+  return next(error)
+})
+
 app.use(catalogueRouter)
 app.use('/admin', adminAuthRouter)
 app.use('/admin', adminRouter)
@@ -87,20 +103,95 @@ app.get('/health', (req, res) => {
   res.json({ ok: true })
 })
 
+app.get('/ready', (req, res) => {
+  if (!isDbReady()) {
+    return res.status(503).json({ ok: false, error: 'Database is not ready' })
+  }
+  return res.json({ ok: true })
+})
+
 app.use((req, res) => {
   res.status(404).json({ error: 'Not found' })
 })
 
-const server = app.listen(port, () => {
-  console.log(`API listening on http://localhost:${port}`)
-  void warmAdminCache()
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error)
+
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body' })
+  }
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body is too large' })
+  }
+  if (error?.name === 'MulterError') {
+    if (error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ error: 'Each image must be 5 MB or smaller' })
+    }
+    if (error.code === 'LIMIT_FILE_COUNT') {
+      return res.status(400).json({ error: 'Too many images uploaded at once' })
+    }
+    return res.status(400).json({ error: 'Invalid image upload' })
+  }
+  if (error?.statusCode) {
+    return res.status(error.statusCode).json({ error: error.message || 'Request failed' })
+  }
+
+  console.error('Unhandled API error:', {
+    method: req.method,
+    path: req.originalUrl,
+    message: error?.message || String(error),
+  })
+  return res.status(500).json({ error: 'Something went wrong. Please try again.' })
+})
+
+let server
+let shuttingDown = false
+
+async function shutdown(signal, exitCode = 0) {
+  if (shuttingDown) return
+  shuttingDown = true
+  console.log(`Shutting down (${signal})...`)
+  const forceTimer = setTimeout(() => process.exit(exitCode || 1), 10000)
+  forceTimer.unref?.()
+
+  const closeDbAndExit = async (code) => {
+    try {
+      await disconnectDB()
+    } catch (error) {
+      console.error('Error during shutdown:', error?.message || error)
+      process.exit(1)
+    }
+    process.exit(code)
+  }
+
+  if (!server) {
+    await closeDbAndExit(exitCode)
+    return
+  }
+
+  server.close(async () => {
+    await closeDbAndExit(exitCode)
+  })
+}
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason)
+})
+
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught exception:', error)
+  void shutdown('uncaughtException', 1)
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
-    server.close(async () => {
-      await disconnectDB()
-      process.exit(0)
-    })
+    void shutdown(signal, 0)
   })
 }
+
+server = app.listen(port, () => {
+  console.log(`API listening on http://localhost:${port}`)
+  void warmAdminCache().catch((error) => {
+    console.error('Admin cache warm failed:', error?.message || error)
+  })
+})

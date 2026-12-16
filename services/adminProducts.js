@@ -6,7 +6,7 @@ import { Inventory } from '../models/Inventory.js'
 import { Product } from '../models/Product.js'
 import { UsedDevice } from '../models/UsedDevice.js'
 import { clearCatalogueCache } from './catalogue.js'
-import { deleteCloudinaryImage } from './cloudinary.js'
+import { deleteCloudinaryImage, getCloudinaryPublicId, isAllowedProductImagePublicId } from './cloudinary.js'
 
 const PRODUCT_FIELDS = [
   'code',
@@ -111,7 +111,7 @@ function toImageAsset(image) {
   if (!image) return null
   if (typeof image === 'string') {
     const url = image.trim()
-    return url ? { url, publicId: '' } : null
+    return url ? { url, publicId: getCloudinaryPublicId(url) } : null
   }
 
   const url = String(image.url ?? '').trim()
@@ -119,7 +119,7 @@ function toImageAsset(image) {
 
   return {
     url,
-    publicId: String(image.publicId ?? '').trim(),
+    publicId: String(image.publicId ?? '').trim() || getCloudinaryPublicId(url),
   }
 }
 
@@ -127,6 +127,67 @@ function normalizeProductImages(images) {
   if (!Array.isArray(images)) return []
 
   return images.map(toImageAsset).filter(Boolean)
+}
+
+function collectImagePublicIds(images = []) {
+  const ids = (Array.isArray(images) ? images : [])
+    .map((image) => toImageAsset(image)?.publicId)
+    .filter(Boolean)
+    .map((publicId) => String(publicId).trim())
+    .filter((publicId) => isAllowedProductImagePublicId(publicId))
+
+  return [...new Set(ids)]
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+async function isAdminImageInUse(publicId) {
+  const value = String(publicId ?? '').trim()
+  if (!value) return false
+
+  const urlPattern = new RegExp(`${escapeRegExp(value)}(?:\\.(?:jpe?g|png|webp|gif|avif))?$`, 'i')
+  const [
+    usedByProductPublicId,
+    usedByProductUrl,
+    usedByUsedDevicePublicId,
+    usedByUsedDeviceUrl,
+  ] = await Promise.all([
+    Product.exists({ 'images.publicId': value }),
+    Product.exists({ 'images.url': { $regex: urlPattern } }),
+    UsedDevice.exists({ 'images.publicId': value }),
+    UsedDevice.exists({ images: { $regex: urlPattern } }),
+  ])
+
+  return Boolean(
+    usedByProductPublicId ||
+    usedByProductUrl ||
+    usedByUsedDevicePublicId ||
+    usedByUsedDeviceUrl
+  )
+}
+
+export async function deleteUnusedCloudinaryImage(publicId) {
+  const value = String(publicId ?? '').trim()
+  if (!value || !isAllowedProductImagePublicId(value)) return false
+  if (await isAdminImageInUse(value)) return false
+
+  await deleteCloudinaryImage(value)
+  return true
+}
+
+async function deleteUnusedCloudinaryImages(publicIds = []) {
+  const uniqueIds = [...new Set(publicIds.map((id) => String(id ?? '').trim()).filter(Boolean))]
+  if (uniqueIds.length === 0) return
+
+  await Promise.allSettled(uniqueIds.map(async (publicId) => {
+    try {
+      await deleteUnusedCloudinaryImage(publicId)
+    } catch (error) {
+      console.error(`Failed to delete Cloudinary image ${publicId}:`, error?.message || error)
+    }
+  }))
 }
 
 function pickProductFields(input = {}) {
@@ -615,17 +676,41 @@ export async function updateInventoryItem(id, input) {
   return toInventoryItem(inventoryItem)
 }
 
+async function deleteProductIfOrphaned(productId) {
+  const id = productId?._id || productId
+  if (!mongoose.isValidObjectId(id)) return false
+
+  const [hasInventory, hasUsedDevice] = await Promise.all([
+    Inventory.exists({ product: id }),
+    UsedDevice.exists({ product: id }),
+  ])
+  if (hasInventory || hasUsedDevice) return false
+
+  const product = await Product.findById(id)
+  if (!product) return false
+
+  const publicIds = collectImagePublicIds(product.images)
+
+  await product.deleteOne()
+  await HomeFeatured.updateOne({ key: 'home' }, { $pull: { products: product._id } })
+  await deleteUnusedCloudinaryImages(publicIds)
+  invalidateAdminCache()
+  return true
+}
+
 export async function deleteInventoryItem(id) {
   if (!mongoose.isValidObjectId(id)) return null
 
   const inventoryItem = await Inventory.findByIdAndDelete(id)
     .populate('branch', 'name')
-    .populate({
-      path: 'usedDevice',
-      populate: { path: 'product', populate: { path: 'brand', select: 'name' } },
-    })
+    .populate({ path: 'product', select: 'brand model name' })
     .lean()
-  if (inventoryItem) invalidateAdminCache()
+  if (inventoryItem) {
+    await deleteProductIfOrphaned(inventoryItem.product).catch((error) => {
+      console.error('Failed to clean up orphaned product after inventory delete:', error?.message || error)
+    })
+    invalidateAdminCache()
+  }
   return inventoryItem ? toInventoryItem(inventoryItem) : null
 }
 
@@ -673,7 +758,13 @@ export async function deleteUsedDevice(id) {
     .populate('branch', 'name')
     .populate({ path: 'product', populate: { path: 'brand', select: 'name' } })
     .lean()
-  if (usedDevice) invalidateAdminCache()
+  if (usedDevice) {
+    await deleteProductIfOrphaned(usedDevice.product).catch((error) => {
+      console.error('Failed to clean up orphaned product after used-device delete:', error?.message || error)
+    })
+    await deleteUnusedCloudinaryImages(collectImagePublicIds(usedDevice.images))
+    invalidateAdminCache()
+  }
   return usedDevice ? toUsedDevice(usedDevice) : null
 }
 
@@ -740,9 +831,7 @@ export async function deleteAdminProductImage(id, input = {}) {
   const [removed] = product.images.splice(index, 1)
   await product.save()
 
-  if (removed?.publicId) {
-    await deleteCloudinaryImage(removed.publicId).catch(() => {})
-  }
+  await deleteUnusedCloudinaryImages([removed?.publicId])
 
   invalidateAdminCache()
   return normalizeProductImages(product.images)
@@ -754,9 +843,11 @@ export async function deleteAdminProduct(id) {
   const product = await Product.findById(id)
   if (!product) return false
 
-  const publicIds = (product.images || [])
-    .map((image) => toImageAsset(image)?.publicId)
-    .filter(Boolean)
+  const usedDevices = await UsedDevice.find({ product: product._id }).select('images').lean()
+  const publicIds = [
+    ...collectImagePublicIds(product.images),
+    ...usedDevices.flatMap((usedDevice) => collectImagePublicIds(usedDevice.images)),
+  ]
 
   await product.deleteOne()
 
@@ -766,7 +857,7 @@ export async function deleteAdminProduct(id) {
     HomeFeatured.updateOne({ key: 'home' }, { $pull: { products: product._id } }),
   ])
 
-  await Promise.allSettled(publicIds.map((publicId) => deleteCloudinaryImage(publicId)))
+  await deleteUnusedCloudinaryImages(publicIds)
 
   invalidateAdminCache()
   return true

@@ -13,6 +13,7 @@ import {
   getAdminCookieSameSite,
   getAdminSessionTtlMs,
   listStaffAccounts,
+  normalizeUsername,
   resetStaffPassword,
   serializeSessionCookie,
   setStaffActive,
@@ -27,7 +28,22 @@ const loginRateLimiter = createRateLimiterFromEnv({
   maxEnv: 'RATE_LIMIT_LOGIN_MAX',
   windowMs: 15 * 60_000,
   max: 10,
-  keyPrefix: 'admin-login',
+  keyPrefix: 'admin-login-ip',
+  message: 'Too many sign-in attempts. Please wait and try again.',
+})
+
+const loginUserRateLimiter = createRateLimiterFromEnv({
+  windowEnv: 'RATE_LIMIT_LOGIN_WINDOW_MS',
+  maxEnv: 'RATE_LIMIT_LOGIN_MAX',
+  windowMs: 15 * 60_000,
+  max: 10,
+  keyPrefix: 'admin-login-user',
+  keyGenerator(req) {
+    const username = normalizeUsername(req.body?.username)
+    if (!username) return ''
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown'
+    return `${ip}:${username}`
+  },
   message: 'Too many sign-in attempts. Please wait and try again.',
 })
 
@@ -52,7 +68,7 @@ adminAuthRouter.use((req, res, next) => {
   next()
 })
 
-adminAuthRouter.post('/auth/login', loginRateLimiter, async (req, res) => {
+adminAuthRouter.post('/auth/login', loginRateLimiter, loginUserRateLimiter, async (req, res) => {
   try {
     const user = await authenticateAdmin({
       username: req.body?.username,
