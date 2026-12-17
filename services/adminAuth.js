@@ -322,12 +322,14 @@ export function readSessionToken(req) {
 
 function normalizeSameSite(value) {
   const sameSite = String(value ?? '').trim().toLowerCase()
-  if (sameSite === 'none' || sameSite === 'strict') return sameSite
-  return 'lax'
+  if (sameSite === 'none' || sameSite === 'strict' || sameSite === 'lax') return sameSite
+  return ''
 }
 
 export function getAdminCookieSameSite() {
-  return normalizeSameSite(process.env.ADMIN_COOKIE_SAME_SITE)
+  const configured = normalizeSameSite(process.env.ADMIN_COOKIE_SAME_SITE)
+  if (configured) return configured
+  return process.env.NODE_ENV === 'production' ? 'none' : 'lax'
 }
 
 export function shouldUseSecureCookies(req) {
