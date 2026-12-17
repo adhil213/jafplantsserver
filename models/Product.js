@@ -17,6 +17,7 @@ const productSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, trim: true, unique: true },
     basePricePaise: { type: Number, required: true, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
     images: { type: [productImageSchema], default: [] },
     description: { type: String, default: '' },
     display: { type: String, trim: true, default: '' },

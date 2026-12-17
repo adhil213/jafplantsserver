@@ -16,6 +16,7 @@ const PRODUCT_FIELDS = [
   'name',
   'slug',
   'basePricePaise',
+  'discount',
   'images',
   'description',
   'display',
@@ -210,6 +211,11 @@ function pickProductFields(input = {}) {
     }
   }
 
+  if (data.discount !== undefined) {
+    const discount = Number(data.discount)
+    data.discount = Number.isFinite(discount) ? Math.max(0, Math.round(discount)) : 0
+  }
+
   if (data.images !== undefined) {
     data.images = normalizeProductImages(data.images)
   }
@@ -382,6 +388,7 @@ function toAdminProduct(product, inventory = [], usedDevices = []) {
     name: product.name,
     slug: product.slug,
     basePricePaise: product.basePricePaise,
+    discount: product.discount || 0,
     images: normalizeProductImages(product.images),
     description: product.description || '',
     display: product.display || '',

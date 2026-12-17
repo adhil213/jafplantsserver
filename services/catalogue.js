@@ -32,6 +32,8 @@ const PUBLIC_LISTING_PROJECT = {
   storage: 1,
   colour: 1,
   pricePaise: 1,
+  basePricePaise: 1,
+  discount: 1,
   availability: 1,
   status: 1,
   createdAt: 1,
@@ -201,6 +203,8 @@ function newListingPipeline(query, searchRegex) {
         name: '$product.name',
         slug: '$product.slug',
         code: '$product.code',
+        basePricePaise: '$product.basePricePaise',
+        discount: { $ifNull: ['$product.discount', 0] },
         image: { $ifNull: [firstImageUrlExpression('$product.images'), null] },
         condition: { $literal: 'Brand new' },
         batteryHealth: { $ifNull: ['$batteryHealth', 100] },
@@ -232,6 +236,8 @@ function usedListingPipeline(query, searchRegex) {
         name: '$product.name',
         slug: '$product.slug',
         code: '$product.code',
+        basePricePaise: '$product.basePricePaise',
+        discount: { $ifNull: ['$product.discount', 0] },
         image: {
           $ifNull: [
             firstImageUrlExpression('$images'),
@@ -505,7 +511,7 @@ export async function getProductDetail(productId) {
 
 async function loadProductDetail(productId) {
   const product = await Product.findOne({ _id: productId, isActive: true })
-    .select('code brand model name slug basePricePaise images description display displayType camera bajajFinanceAvailable deliveryAvailable createdAt')
+    .select('code brand model name slug basePricePaise discount images description display displayType camera bajajFinanceAvailable deliveryAvailable createdAt')
     .lean()
 
   if (!product) return null
@@ -627,6 +633,8 @@ async function loadProductDetail(productId) {
     productId: String(product._id),
     brand: product.brand,
     model: product.model,
+    discount: product.discount || 0,
+    basePricePaise: product.basePricePaise,
     name: product.name,
     slug: product.slug,
     code: product.code || null,
@@ -642,6 +650,7 @@ async function loadProductDetail(productId) {
       name: product.name,
       slug: product.slug,
       basePricePaise: product.basePricePaise,
+      discount: product.discount || 0,
       images: (product.images || []).map(imageUrl).filter(Boolean),
       description: product.description || '',
       display: product.display || '',
