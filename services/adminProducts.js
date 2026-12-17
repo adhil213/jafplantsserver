@@ -18,6 +18,11 @@ const PRODUCT_FIELDS = [
   'basePricePaise',
   'images',
   'description',
+  'display',
+  'displayType',
+  'camera',
+  'bajajFinanceAvailable',
+  'deliveryAvailable',
   'isActive',
 ]
 
@@ -379,6 +384,11 @@ function toAdminProduct(product, inventory = [], usedDevices = []) {
     basePricePaise: product.basePricePaise,
     images: normalizeProductImages(product.images),
     description: product.description || '',
+    display: product.display || '',
+    displayType: product.displayType || '',
+    camera: product.camera || '',
+    bajajFinanceAvailable: Boolean(product.bajajFinanceAvailable),
+    deliveryAvailable: Boolean(product.deliveryAvailable),
     isActive: product.isActive,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,

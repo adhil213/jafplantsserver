@@ -19,6 +19,11 @@ const productSchema = new mongoose.Schema(
     basePricePaise: { type: Number, required: true, min: 0 },
     images: { type: [productImageSchema], default: [] },
     description: { type: String, default: '' },
+    display: { type: String, trim: true, default: '' },
+    displayType: { type: String, trim: true, default: '' },
+    camera: { type: String, trim: true, default: '' },
+    bajajFinanceAvailable: { type: Boolean, default: false },
+    deliveryAvailable: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true, index: true },
   },
   { timestamps: true }

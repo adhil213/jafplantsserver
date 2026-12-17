@@ -505,7 +505,7 @@ export async function getProductDetail(productId) {
 
 async function loadProductDetail(productId) {
   const product = await Product.findOne({ _id: productId, isActive: true })
-    .select('code brand model name slug basePricePaise images description createdAt')
+    .select('code brand model name slug basePricePaise images description display displayType camera bajajFinanceAvailable deliveryAvailable createdAt')
     .lean()
 
   if (!product) return null
@@ -644,6 +644,11 @@ async function loadProductDetail(productId) {
       basePricePaise: product.basePricePaise,
       images: (product.images || []).map(imageUrl).filter(Boolean),
       description: product.description || '',
+      display: product.display || '',
+      displayType: product.displayType || '',
+      camera: product.camera || '',
+      bajajFinanceAvailable: Boolean(product.bajajFinanceAvailable),
+      deliveryAvailable: Boolean(product.deliveryAvailable),
     },
     listings,
   }
