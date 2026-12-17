@@ -22,6 +22,15 @@ catalogueRouter.get('/products', async (req, res) => {
   }
 })
 
+catalogueRouter.get('/branches', async (req, res) => {
+  try {
+    const facets = await getCatalogueFacets()
+    res.json({ items: facets.branches })
+  } catch {
+    res.status(500).json({ error: 'Failed to load branches' })
+  }
+})
+
 catalogueRouter.get('/featured-products', async (req, res) => {
   try {
     const items = await getFeaturedProducts()
