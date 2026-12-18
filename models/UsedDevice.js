@@ -17,6 +17,7 @@ const usedDeviceSchema = new mongoose.Schema(
       index: true,
     },
     storage: { type: String, default: '', trim: true },
+    ram: { type: String, default: '', trim: true },
     colour: { type: String, trim: true, default: '' },
     condition: { type: String, default: '', trim: true },
     batteryHealth: { type: Number, min: 0, max: 100, default: null },

@@ -30,6 +30,7 @@ const PUBLIC_LISTING_PROJECT = {
   slug: 1,
   code: 1,
   storage: 1,
+  ram: 1,
   colour: 1,
   pricePaise: 1,
   basePricePaise: 1,
@@ -116,11 +117,13 @@ function newListingPipeline(query, searchRegex) {
         _id: {
           product: '$product._id',
           storage: '$storage',
+          ram: '$ram',
           colour: '$colour',
         },
         listingType: { $first: 'new' },
         product: { $first: '$product' },
         storage: { $first: '$storage' },
+        ram: { $first: '$ram' },
         colour: { $first: '$colour' },
         condition: { $first: '$condition' },
         batteryHealth: { $first: '$batteryHealth' },
@@ -194,6 +197,8 @@ function newListingPipeline(query, searchRegex) {
             '|',
             { $ifNull: ['$_id.storage', ''] },
             '|',
+            { $ifNull: ['$_id.ram', ''] },
+            '|',
             { $ifNull: ['$_id.colour', ''] },
           ],
         },
@@ -203,6 +208,7 @@ function newListingPipeline(query, searchRegex) {
         name: '$product.name',
         slug: '$product.slug',
         code: '$product.code',
+        ram: '$ram',
         basePricePaise: '$product.basePricePaise',
         discount: { $ifNull: ['$product.discount', 0] },
         image: { $ifNull: [firstImageUrlExpression('$product.images'), null] },
@@ -236,6 +242,7 @@ function usedListingPipeline(query, searchRegex) {
         name: '$product.name',
         slug: '$product.slug',
         code: '$product.code',
+        ram: '$ram',
         basePricePaise: '$product.basePricePaise',
         discount: { $ifNull: ['$product.discount', 0] },
         image: {
@@ -267,6 +274,7 @@ function sortStage(sort) {
     brand: 1,
     name: 1,
     storage: 1,
+    ram: 1,
     colour: 1,
     listingKey: 1,
   }
@@ -276,7 +284,7 @@ function sortStage(sort) {
     case 'price_desc':
       return { pricePaise: -1, ...tie }
     case 'name':
-      return { name: 1, brand: 1, storage: 1, colour: 1, listingKey: 1 }
+      return { name: 1, brand: 1, storage: 1, ram: 1, colour: 1, listingKey: 1 }
     default:
       return { createdAt: -1, listingKey: 1 }
   }
@@ -293,6 +301,7 @@ function toPublicListing(item) {
     slug: item.slug,
     code: item.code ?? null,
     storage: item.storage,
+    ram: item.ram || '',
     colour: item.colour || '',
     condition: item.condition,
     deviceCondition: item.deviceCondition ?? null,
@@ -427,6 +436,7 @@ async function loadCatalogueFacets() {
           _id: null,
           brands: { $addToSet: '$product.brand' },
           storages: { $addToSet: '$storage' },
+          rams: { $addToSet: '$ram' },
           colours: { $addToSet: '$colour' },
           branches: {
             $addToSet: {
@@ -453,6 +463,7 @@ async function loadCatalogueFacets() {
           _id: null,
           brands: { $addToSet: '$product.brand' },
           storages: { $addToSet: '$storage' },
+          rams: { $addToSet: '$ram' },
           colours: { $addToSet: '$colour' },
           branches: {
             $addToSet: {
@@ -474,6 +485,7 @@ async function loadCatalogueFacets() {
 
   const brands = new Set([...(newFacet?.brands ?? []), ...(usedFacet?.brands ?? [])])
   const storages = new Set([...(newFacet?.storages ?? []), ...(usedFacet?.storages ?? [])])
+  const rams = new Set([...(newFacet?.rams ?? []), ...(usedFacet?.rams ?? [])])
   const colours = new Set([...(newFacet?.colours ?? []), ...(usedFacet?.colours ?? [])])
   const branches = uniqueBySlug([
     ...(newFacet?.branches ?? []),
@@ -492,6 +504,9 @@ async function loadCatalogueFacets() {
     brands: [...brands].filter(Boolean).sort((a, b) => a.localeCompare(b)),
     storages: [...storages]
       .filter((storage) => storage)
+      .sort((a, b) => storageRank(a) - storageRank(b)),
+    rams: [...rams]
+      .filter((ram) => ram)
       .sort((a, b) => storageRank(a) - storageRank(b)),
     colours: [...colours]
       .filter((colour) => colour)
@@ -540,7 +555,7 @@ async function loadProductDetail(productId) {
         match: { active: true },
         select: 'name slug whatsappNumber locationText locationUrl',
       })
-      .select('storage colour condition batteryHealth cycleCount pricePaise images createdAt status')
+      .select('storage ram colour condition batteryHealth cycleCount pricePaise images createdAt status')
       .lean(),
   ])
 
@@ -550,13 +565,14 @@ async function loadProductDetail(productId) {
     const status = item.status || (item.isActive ? 'available' : 'transferring')
     if (!['available', 'reserved', 'sold'].includes(status)) continue
 
-    const key = `${item.storage}|${item.colour || ''}`
+    const key = `${item.storage}|${item.ram || ''}|${item.colour || ''}`
     const price =
       item.priceOverridePaise != null ? item.priceOverridePaise : product.basePricePaise
     const group = newGroups.get(key) ?? {
       id: `new-${item._id}`,
       listingType: 'new',
       storage: item.storage,
+      ram: item.ram || '',
       colour: item.colour || '',
       condition: 'Brand new',
       deviceCondition: item.condition || 'New',
@@ -606,6 +622,7 @@ async function loadProductDetail(productId) {
       id: `used-${item._id}`,
       listingType: 'used',
       storage: item.storage,
+      ram: item.ram || '',
       colour: item.colour || '',
       condition: 'Pre-owned',
       deviceCondition: item.condition,

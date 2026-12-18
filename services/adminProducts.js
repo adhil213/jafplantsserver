@@ -30,6 +30,7 @@ const PRODUCT_FIELDS = [
 const INVENTORY_FIELDS = [
   'branch',
   'storage',
+  'ram',
   'colour',
   'condition',
   'batteryHealth',
@@ -43,6 +44,7 @@ const INVENTORY_FIELDS = [
 const USED_DEVICE_FIELDS = [
   'branch',
   'storage',
+  'ram',
   'colour',
   'condition',
   'batteryHealth',
@@ -349,6 +351,7 @@ function toInventoryItem(item) {
     product,
     branch: toBranch(item.branch),
     storage: item.storage,
+    ram: item.ram || '',
     colour: item.colour || '',
     condition: item.condition || 'New',
     batteryHealth: item.batteryHealth ?? 100,
@@ -369,6 +372,7 @@ function toUsedDevice(item) {
     product,
     branch: toBranch(item.branch),
     storage: item.storage,
+    ram: item.ram || '',
     colour: item.colour || '',
     condition: item.condition,
     batteryHealth: item.batteryHealth ?? null,

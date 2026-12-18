@@ -15,6 +15,7 @@ const inventorySchema = new mongoose.Schema(
       index: true,
     },
     storage: { type: String, default: '', trim: true },
+    ram: { type: String, default: '', trim: true },
     colour: { type: String, trim: true, default: '' },
     condition: { type: String, trim: true, default: '' },
     batteryHealth: { type: Number, min: 0, max: 100, default: 100 },
@@ -33,7 +34,7 @@ const inventorySchema = new mongoose.Schema(
 )
 
 inventorySchema.index({ isActive: 1, quantity: 1 })
-inventorySchema.index({ product: 1, branch: 1, storage: 1, colour: 1 })
+inventorySchema.index({ product: 1, branch: 1, storage: 1, ram: 1, colour: 1 })
 
 export const Inventory =
   mongoose.models.Inventory || mongoose.model('Inventory', inventorySchema)

@@ -35,6 +35,7 @@ export function buildNewListingMatch(query, searchRegex) {
   if (query.brand) match['product.brand'] = query.brand
   if (query.category) applyCategory(match, query)
   if (query.storage) match.storage = query.storage
+  if (query.ram) match.ram = query.ram
   if (query.colour) match.colour = query.colour
   if (query.branch) match['branch.slug'] = query.branch
 
