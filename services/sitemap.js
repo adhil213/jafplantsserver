@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { Product } from '../models/Product.js'
 
 const SITE_URL = 'https://jafplanet.com'
+const PUBLIC_PATHS = ['/', '/products', '/iphone', '/android', '/laptop', '/accessories']
 
 function escapeXml(value) {
   return String(value)
@@ -12,24 +13,28 @@ function escapeXml(value) {
     .replace(/'/g, '&apos;')
 }
 
+function toIsoDate(value) {
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 export async function buildSitemapXml() {
-  const staticPaths = ['/', '/products', '/iphone', '/android', '/laptop', '/accessories']
   const products = await Product.find({ isActive: true })
     .select('_id updatedAt')
     .sort({ updatedAt: -1 })
     .lean()
 
   const urls = [
-    ...staticPaths.map((path) => ({
-      loc: `${SITE_URL}${path}`,
+    ...PUBLIC_PATHS.map((pathname) => ({
+      loc: `${SITE_URL}${pathname}`,
       changefreq: 'daily',
-      priority: path === '/' ? '1.0' : '0.8',
+      priority: pathname === '/' ? '1.0' : '0.8',
     })),
     ...products
       .filter((product) => mongoose.isValidObjectId(product?._id))
       .map((product) => ({
         loc: `${SITE_URL}/product/${product._id.toString()}`,
-        lastmod: product.updatedAt ? new Date(product.updatedAt).toISOString() : undefined,
+        lastmod: toIsoDate(product.updatedAt),
         changefreq: 'weekly',
         priority: '0.7',
       })),

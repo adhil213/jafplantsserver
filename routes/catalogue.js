@@ -58,6 +58,6 @@ catalogueRouter.get('/sitemap.xml', async (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
     return res.status(200).send(xml)
   } catch {
-    return res.status(500).type('text/plain').send('Failed to generate sitemap')
+    return res.status(500).type('text/plain; charset=utf-8').send('Failed to generate sitemap')
   }
 })
