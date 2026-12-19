@@ -6,6 +6,7 @@ import {
   getProductDetail,
 } from '../services/catalogue.js'
 import { getFeaturedProducts } from '../services/homeFeatured.js'
+import { buildSitemapXml } from '../services/sitemap.js'
 
 export const catalogueRouter = Router()
 
@@ -47,5 +48,16 @@ catalogueRouter.get('/products/:id', async (req, res) => {
     return res.json(detail)
   } catch {
     return res.status(500).json({ error: 'Failed to load product' })
+  }
+})
+
+catalogueRouter.get('/sitemap.xml', async (req, res) => {
+  try {
+    const xml = await buildSitemapXml()
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8')
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
+    return res.status(200).send(xml)
+  } catch {
+    return res.status(500).type('text/plain').send('Failed to generate sitemap')
   }
 })
